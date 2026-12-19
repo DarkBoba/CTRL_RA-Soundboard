@@ -1,0 +1,8 @@
+* -text
+*.wav binary
+*.png binary
+*.py text eol=lf
+*.java text eol=lf
+*.md text eol=lf
+*.template.html text eol=lf
+*.json text eol=lf

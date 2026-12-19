@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CTRL_RA Soundboard · Пульт</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:620px;padding:16px 16px 32px;background:#1e1f23;color:#f4f4f8;font:16px/1.45 system-ui,sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+h1{font-size:23px;margin:12px 0}
+small{font-size:12px;letter-spacing:1.5px;color:#acaeff}
+p{margin:8px 0 16px;color:#c9cbd6}
+button,input{font:inherit;border:0;border-radius:11px;min-height:50px;padding:12px;color:inherit;width:100%}
+button{background:#505ad5;font-weight:600;touch-action:manipulation;cursor:pointer}
+button:active{filter:brightness(1.35)}
+input{background:#313339;margin-bottom:10px;border:1px solid #52545c}
+#code{font:24px/1.3 monospace;text-align:center;letter-spacing:3px;margin-top:8px}
+#bye{font-size:14px;background:#383942;width:auto}
+#halt{background:#ae3445}
+#panel>div:first-child{position:sticky;top:0;padding:10px 0;background:#1e1f23}
+#list{display:grid;gap:8px}
+#list div{display:flex;gap:6px}
+#list button{background:#333641;text-align:left;overflow-wrap:anywhere}
+#list button:before{content:'▶';color:#b5bbff;margin-right:10px}
+#list button+button{flex:none;width:68px;font-size:14px;background:#452b33;color:#ffced4;text-align:center}
+#list button+button:before{content:none}
+#notice{position:fixed;bottom:10px;left:5%;right:5%;text-align:center;background:#542735;border-radius:10px;padding:12px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h1>Пульт <small>CTRL_RA Soundboard</small></h1><button id="bye" hidden>Отключить</button></header>
+<p id="info" role="status">Включите пульт на ПК. Используйте только доверенную сеть Wi-Fi. HTTP без шифрования.</p>
+<form id="pair" autocomplete="off">
+<label for="code">Код с экрана ПК</label>
+<input id="code" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" placeholder="10 цифр" required>
+<button>Подключиться</button>
+</form>
+<section hidden id="panel">
+<div><input type="search" id="search" placeholder="Найти звук" aria-label="Поиск"><button id="halt">■ Остановить всё</button></div>
+<p>Нажмите название для запуска. «Стоп» остановит все копии этого звука на ПК.</p>
+<div id="list"></div>
+</section>
+<div id="notice" role="alert" hidden></div>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const pair=byId('pair'), code=byId('code'), info=byId('info'), panel=byId('panel'),
+      bye=byId('bye'), list=byId('list'), search=byId('search'), notice=byId('notice');
+let session, toast;
+
+async function send(s,op,extra={}) {
+  const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},
+    keepalive:op==='bye',body:JSON.stringify({key:s.key,op,...extra})});
+  if (!r.ok) throw r.status;
+  return r.json();
+}
+
+function reset(s,text) {
+  if (s!==session) return;
+  session=null;
+  clearTimeout(s.timer);
+  if (s.key) send(s,'bye').catch(()=>{});
+  info.textContent=text;
+  notice.hidden=bye.hidden=panel.hidden=true;
+  list.replaceChildren();
+  search.value=code.value='';
+  pair.hidden=false;
+}
+
+async function action(s,op,index) {
+  if (s!==session || !s.loaded) return;
+  try {await send(s,op,{index})}
+  catch (error) {
+    if (session!==s) return;
+    if (error!==429) return reset(s,'Связь потеряна. Переподключите пульт на ПК.');
+    notice.textContent='Слишком много нажатий. Повторите команду.';
+    notice.hidden=false;
+    clearTimeout(toast);
+    toast=setTimeout(()=>notice.hidden=true,1800);
+  }
+}
+
+function show(s,names) {
+  const rows=names.map((name,i)=>{
+    const row=document.createElement('div'), play=document.createElement('button'), stop=document.createElement('button');
+    play.textContent=name;
+    stop.textContent='Стоп';
+    stop.setAttribute('aria-label','Остановить '+name);
+    play.onclick=()=>action(s,'play',i);
+    stop.onclick=()=>action(s,'stop',i);
+    row.append(play,stop);
+    return row;
+  });
+  list.replaceChildren(...rows);
+  search.oninput=()=>rows.forEach((row,i)=>row.hidden=!names[i].toLowerCase().includes(search.value.trim().toLowerCase()));
+  byId('halt').onclick=()=>action(s,'halt');
+  info.textContent=names.length?'Подключено · Звуков на ПК — '+names.length:'Библиотека ПК пуста';
+  panel.hidden=false;
+  s.loaded=true;
+}
+
+async function poll(s) {
+  try {
+    const r=await send(s,'state',{loaded:s.loaded});
+    if (s!==session) return;
+    if (r.ready && !s.loaded) show(s,r.names);
+    s.timer=setTimeout(()=>poll(s),s.loaded?1500:450);
+  } catch {reset(s,'Сеанс завершён. Снова включите пульт на ПК.')}
+}
+
+pair.onsubmit=async e=>{
+  e.preventDefault();
+  if (session) return;
+  const s=session={};
+  pair.hidden=true;
+  info.textContent='Подключение…';
+  try {
+    const response=await send(s,'pair',{code:code.value});
+    code.value='';
+    s.key=response.key;
+    if (session!==s) return send(s,'bye').catch(()=>{});
+    bye.hidden=false;
+    info.textContent='Сверьте число '+response.check+' с экраном ПК. Если оно совпало, нажмите «Разрешить» на ПК.';
+    poll(s);
+  } catch (error) {
+    reset(s,error===429?'Слишком много попыток. Подождите минуту.':error===403?'Проверьте код и включите пульт на ПК.':'Нет связи с ПК.');
+  }
+};
+bye.onclick=()=>reset(session,'Пульт отключён.');
+window.addEventListener('pagehide',()=>{if(session) reset(session,'Пульт отключён.')});
+</script>
+</body>
+</html>
