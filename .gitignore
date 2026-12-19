@@ -1,0 +1,30 @@
+# Private signing and local configuration
+.sign*/
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.key
+*.pem
+.env
+.env.*
+local.properties
+keystore.properties
+pass
+# Generated packages, IDE, caches
+*.apk
+*.aab
+*.idsig
+*.zip
+*.log
+__pycache__/
+*.pyc
+.idea/
+.gradle/
+build/
+dist/
+.vscode/
+.DS_Store
+Thumbs.db
+/windows/Soundboard.html
+/windows/SHA256.txt
