@@ -1,4 +1,4 @@
-package com.ctrlra.soundboard.plus;
+package com.ctrlra.soundboard.live;
 
 import android.app.AlertDialog;
 import android.app.Dialog;
@@ -180,7 +180,7 @@ final class Editor {
 
         if (original != null) {
             Button share = button("Поделиться WAV", FIELD, TEXT);
-            share.setVisibility(hasData(original.wav) ? View.VISIBLE : View.GONE);
+            share.setVisibility(original.audioSize()>0 ? View.VISIBLE : View.GONE);
             share.setOnClickListener(v -> host.share(original));
             add(form, share, 14);
 
@@ -223,7 +223,7 @@ final class Editor {
             name.setError("Введите название звука");
             return;
         }
-        if (!hasData(edited.wav)) {
+        if (edited.audioSize()==0) {
             audioStatus.setTextColor(DANGER);
             audioStatus.setText("Выберите аудиофайл");
             audioButton.requestFocus();
@@ -270,7 +270,7 @@ final class Editor {
             }
             host.importAudio(uri, bytes -> host.runOnUiThread(() -> {
                 if (active() && request == audioRequest && hasData(bytes)) {
-                    edited.wav = bytes;
+                    edited.mapped=null;edited.asset=null;edited.wav = bytes;
                     updateAudio(true);
                 }
             }));
@@ -297,7 +297,7 @@ final class Editor {
     }
 
     private void updateAudio(boolean replaced) {
-        boolean attached = hasData(edited.wav);
+        boolean attached = edited.audioSize()>0;
         audioButton.setText(attached ? "Заменить аудиофайл" : "Выбрать аудиофайл");
         audioStatus.setTextColor(MUTED);
         if (replaced) {

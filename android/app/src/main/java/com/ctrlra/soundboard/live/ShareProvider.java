@@ -1,4 +1,4 @@
-package com.ctrlra.soundboard.plus;
+package com.ctrlra.soundboard.live;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
@@ -13,7 +13,7 @@ import java.io.FileNotFoundException;
 
 // Only grant read access to the selected, temporary WAV. No access to JSON or arbitrary files.
 public final class ShareProvider extends ContentProvider {
-    static final String AUTH = "com.ctrlra.soundboard.plus.wav";
+    static final String AUTH = "com.ctrlra.soundboard.live.wav";
     static File folder(Context ctx) { return new File(ctx.getCacheDir(),"clips"); }
     public boolean onCreate() { return true; }
     private File wav(Uri u) {

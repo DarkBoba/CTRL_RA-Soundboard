@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.ctrlra.test">
+<uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+<application android:label="Local test"/>
+<instrumentation android:name="com.ctrlra.soundboard.live.Probe" android:targetPackage="com.ctrlra.soundboard.live"/>
+</manifest>

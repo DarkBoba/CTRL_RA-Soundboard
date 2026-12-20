@@ -1,10 +1,11 @@
-package com.ctrlra.soundboard.plus;
+package com.ctrlra.soundboard.live;
 
 import android.app.*;
 import android.content.*;
 import android.graphics.*;
 import android.graphics.drawable.*;
 import android.media.AudioManager;
+import android.media.AudioDeviceInfo;
 import android.net.Uri;
 import android.os.*;
 import android.text.*;
@@ -24,13 +25,183 @@ public final class Panel extends Activity {
     static final String[] tabs={"Все","Частые","Звуки сервера CTRL_RA","Мои","Избранное"};
     static final String[] groups={"server","custom"};
     static final String[] labels={"Звуки сервера CTRL_RA","Мои звуки"};
-    final Handler handler=new Handler(Looper.getMainLooper());
-    final ExecutorService io=Executors.newSingleThreadExecutor();
+    ExecutorService io;
     final List<Object> rows=new ArrayList<>();
     final Map<Clip,Integer> counts=new IdentityHashMap<>();
-    final Map<byte[],Bitmap> art=new WeakHashMap<>();
+
     final LinearLayout[] nav=new LinearLayout[tabs.length];
-    final Runnable saveLater=()->saveNow();
+    static final String[] modes={"Список","Сетка","Ультракомпактный"};
+    int mode,columns;
+    View floatButton,filterButton,viewButton;
+    HorizontalScrollView strip;
+    SharedPreferences ui;
+    boolean expanded;
+
+    void chooseView(){
+        new AlertDialog.Builder(this).setTitle("Вид библиотеки")
+            .setSingleChoiceItems(modes,mode,(dialog,index)->{
+                dialog.dismiss();setMode(index);
+            }).setNegativeButton("Отмена",null).show();
+    }
+    void setMode(int index){
+        mode=index;ui.edit().putInt("mode",mode).apply();
+        sorting=false;refresh(true);
+    }
+    void toggleFilters(){
+        expanded=!expanded;
+        ui.edit().putBoolean("categories",expanded).apply();
+        refresh(false);
+    }
+    void floatingSettings(){
+        SharedPreferences prefs=studio.getSharedPreferences("floating",0);
+        LinearLayout form=box(true);pad(form,18,6);
+        TextView label=label("",15,LITE,true);int opacity=prefs.getInt("opacity",100);
+        label.setText("Прозрачность · "+(100-opacity)+"%");add(form,label,MATCH,34,0);
+        SeekBar shade=new SeekBar(this);shade.setMax(60);shade.setProgress(100-opacity);
+        shade.setContentDescription("Прозрачность панели");add(form,shade,MATCH,42,0);
+        shade.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar s,int i,boolean user){
+                label.setText("Прозрачность · "+i+"%");
+                if(user){prefs.edit().putInt("opacity",100-i).apply();studio.updateControls();}
+            }
+            public void onStartTrackingTouch(SeekBar s){}
+            public void onStopTrackingTouch(SeekBar s){}
+        });
+        String[] keys={"snap","auto","locked"};
+        String[] captions={"Прилипать к краям","Сворачивать после запуска звука","Зафиксировать размер и положение"};
+        for(int i=0;i<keys.length;i++){
+            String key=keys[i];
+            CheckBox field=new CheckBox(this);field.setText(captions[i]);field.setTextSize(15);
+            field.setChecked(prefs.getBoolean(key,i==0));
+            field.setOnCheckedChangeListener((v,on)->{prefs.edit().putBoolean(key,on).apply();studio.updateControls();});
+            add(form,field,MATCH,WRAP,0);
+        }
+        TextView hint=label("Перетащите заголовок, чтобы переместить окно. Потяните за нижний правый угол для изменения размера. Удерживайте звук, чтобы закрепить его.",13,SUB,false);
+        pad(hint,0,8);add(form,hint,MATCH,WRAP,0);
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        new AlertDialog.Builder(this).setTitle("Плавающая панель").setView(scroll)
+            .setNeutralButton("Сбросить",(d,n)->{
+                prefs.edit().clear().apply();
+                if(studio.player!=null)studio.player.resetWindow();
+            }).setPositiveButton("Готово",null).show();
+    }
+    void clipMenu(Clip clip){
+        String[] actions={"Изменить звук",clip.pinned?"Открепить":"Закрепить вверху",
+            clip.favorite?"Убрать из избранного":"В избранное","Запустить ещё одну копию","Поделиться WAV"};
+        new AlertDialog.Builder(this).setTitle(clip.name).setItems(actions,(dialog,i)->{
+            switch(i){
+                case 0: edit(clip);break;
+                case 1: studio.pin(clip);break;
+                case 2: clip.favorite=!clip.favorite;refresh(false);schedule();break;
+                case 3: studio.play(clip,true);break;
+                case 4: share(clip);break;
+            }
+        }).show();
+    }
+
+    Studio studio;
+    boolean visible,waitingOverlay;
+    void ready(){
+        board=studio.board;mixer=studio.mixer;readOnly=studio.readOnly;
+        mixer.level(board.master,board.normalize,board.multi);
+        build();liveStatus();
+        if(readOnly)info("Копия повреждена. Открыта исходная библиотека без автосохранения.");
+    }
+    void liveStatus(){
+        if(floatButton==null||board==null||isDestroyed())return;
+        floatButton.setContentDescription(studio.overlay?"Скрыть панель":"Поверх окон");
+        floatButton.setBackground(bg(studio.overlay?ACC:CARD,10));
+        int value=Math.round(board.master*100);
+        if(volume.getProgress()!=value)volume.setProgress(value);
+        now();
+    }
+    void notifyPermission(){
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                !=android.content.pm.PackageManager.PERMISSION_GRANTED
+                &&!getPreferences(0).getBoolean("asked",false)){
+            getPreferences(0).edit().putBoolean("asked",true).apply();
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},121);
+        }
+    }
+    boolean openAfterNotification;
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants){
+        super.onRequestPermissionsResult(code,permissions,grants);
+        if(code==121&&openAfterNotification){
+            openAfterNotification=false;
+            if(android.provider.Settings.canDrawOverlays(this))studio.setOverlay(true);
+        }
+    }
+    void floating(){
+        if(studio.overlay){studio.setOverlay(false);return;}
+        if(android.provider.Settings.canDrawOverlays(this)){
+            if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                    !=android.content.pm.PackageManager.PERMISSION_GRANTED&&!getPreferences(0).getBoolean("asked",false)){
+                openAfterNotification=true;notifyPermission();
+            }else studio.setOverlay(true);
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Панель поверх окон")
+            .setMessage("Разрешите CTRL_RA Live показывать кнопки поверх других приложений. Вернитесь сюда и откройте Discord. Панель будет видна и в других окнах до нажатия ×.\n\nЗажмите заголовок для перемещения. Нажмите на него, чтобы свернуть панель.")
+            .setNegativeButton("Отмена",null).setPositiveButton("Открыть настройки",(dialog,n)->{
+                waitingOverlay=true;
+                try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}
+                catch(Exception e){
+                    try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION));}
+                    catch(Exception ex){waitingOverlay=false;info("Откройте настройки «Поверх других приложений» вручную.");}
+                }
+            }).show();
+    }
+    @Override protected void onResume(){
+        super.onResume();visible=true;
+        if(studio==null)return;
+        if(waitingOverlay&&board!=null){
+            waitingOverlay=false;
+            if(android.provider.Settings.canDrawOverlays(this))floating();
+            else info("Панель выключена. Нужно разрешение поверх других приложений.");
+        }
+        if(studio.overlay&&!android.provider.Settings.canDrawOverlays(this))studio.setOverlay(false);
+        if(studio.board!=null&&board!=null&&board!=studio.board)ready();
+        liveStatus();
+    }
+    void outputs(){
+        ArrayList<AudioDeviceInfo> devices=studio.outputs();
+        devices.add(0,null);
+        String[] names=new String[devices.size()];int selected=0;
+        for(int i=0;i<names.length;i++){
+            AudioDeviceInfo d=devices.get(i);
+            names[i]=d==null?"Авто · по выбору Android":Studio.name(d);
+            if(d!=null&&studio.output!=null&&studio.output.getId()==d.getId())selected=i;
+        }
+        new AlertDialog.Builder(this).setTitle("Выход для эффектов")
+            .setSingleChoiceItems(names,selected,(dialog,n)->{
+                studio.route(devices.get(n));dialog.dismiss();
+                info("Выбрано: "+studio.routeName());
+            }).setNegativeButton("Отмена",null).show();
+    }
+    void controls(){
+        LinearLayout form=box(true);pad(form,18,8);
+        TextView out=button("Выход  ·  "+studio.routeName(),14,FG,SEL,()->{});
+        out.setSingleLine(true);out.setEllipsize(TextUtils.TruncateAt.END);pad(out,10,0);
+        add(form,out,MATCH,48,0);
+        CheckBox bgSwitch=new CheckBox(this);
+        bgSwitch.setText("Фоновое воспроизведение");bgSwitch.setTextSize(15);
+        bgSwitch.setTextColor(FG);bgSwitch.setChecked(studio.background);
+        add(form,bgSwitch,MATCH,WRAP,0);
+        TextView note=label("Звуки продолжат играть при сворачивании. С открытой панелью фон работает автоматически.",13,SUB,false);
+        add(form,note,MATCH,WRAP,0);
+        add(form,new Space(this),1,14,0);
+        TextView tip=label("Выбор относится к звукам панели. Во время звонка Android может ограничить доступные выходы.",13,SUB,false);
+        pad(tip,0,10);add(form,tip,MATCH,WRAP,0);
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Звук и фон").setView(scroll).setPositiveButton("Готово",null).create();
+        out.setOnClickListener(v->{dialog.dismiss();outputs();});
+        bgSwitch.setOnCheckedChangeListener((v,on)->{
+            if(!on&&studio.overlay)info("Панель скрыта. Фоновое воспроизведение выключено.");
+            studio.setBackground(on);if(on)notifyPermission();
+        });
+        dialog.show();
+    }
+
     Board board;Mixer mixer;Importer importer;
     ListView list;
     BaseAdapter adapter;
@@ -78,6 +249,9 @@ public final class Panel extends Activity {
     }
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
+        ui=getPreferences(0);
+        mode=ui.getInt("mode",1);expanded=ui.getBoolean("categories",false);
+        studio=(Studio)getApplication();studio.panel=this;io=studio.io;
         density=getResources().getDisplayMetrics().density;
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         FrameLayout screen=new FrameLayout(this);screen.setBackgroundColor(BG);
@@ -94,6 +268,7 @@ public final class Panel extends Activity {
         add(root,wait,MATCH,MATCH,0);
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
         importer=new Importer(this);
+        if(studio.board!=null){ready();return;}
         io.execute(()->{
             try{
                 Board data;
@@ -102,11 +277,11 @@ public final class Panel extends Activity {
                 final Board loaded=data;
                 runOnUiThread(()->{
                     if(isDestroyed())return;
-                    board=loaded;mixer=new Mixer(this::mixChanged,msg->runOnUiThread(()->info(msg)));
-                    mixer.level(board.master,board.normalize,board.multi);
-                    build();if(readOnly)info("Копия повреждена. Открыта исходная библиотека без автосохранения.");
+                    if(studio.board==null){studio.board=loaded;studio.readOnly=readOnly;}
+                    ready();
                 });
-            }catch(Exception e){runOnUiThread(()->wait.setText("Ошибка чтения библиотеки. Откройте приложение заново."));}
+            }catch(OutOfMemoryError e){runOnUiThread(()->wait.setText("Мало памяти для библиотеки. Освободите память и откройте приложение снова."));}
+            catch(Exception e){runOnUiThread(()->wait.setText("Ошибка чтения библиотеки. Откройте приложение заново."));}
         });
     }
     // Simple density-independent line icons for navigation and the toolbar.
@@ -128,24 +303,30 @@ public final class Panel extends Activity {
             case 5:c.drawCircle(10,10,7,p);c.drawLine(15,15,21,21,p);break;
             case 6:c.drawLine(4,12,20,12,p);c.drawLine(12,4,12,20,p);break;
             case 7:c.drawCircle(9,7,2.5f,p);c.drawCircle(16,17,2.5f,p);c.drawLines(new float[]{3,7,6,7,12,7,21,7,3,17,13,17,19,17,21,17},p);break;
+            case 9:c.drawRoundRect(2,3,22,20,3,3,p);p.setStyle(Paint.Style.FILL);c.drawRoundRect(10,10,19,17,1,1,p);break;
+            case 10:c.drawLines(new float[]{3,6,21,6,6,12,18,12,9,18,15,18},p);break;
+            case 11:for(int x=3;x<=17;x+=7)for(int y=3;y<=17;y+=7)c.drawRoundRect(x,y,x+4,y+4,1,1,p);break;
             case 8:path.moveTo(2,9);path.lineTo(6,9);path.lineTo(11,5);path.lineTo(11,19);path.lineTo(6,15);path.lineTo(2,15);path.close();c.drawPath(path,p);c.drawArc(8,7,17,17,-50,100,false,p);c.drawArc(4,3,21,21,-45,90,false,p);break;
             }
             c.restore();
         }
     }
-    void tool(LinearLayout bar,int n,String name,Runnable r){
+    View tool(LinearLayout bar,int n,String name,Runnable r){
         LinearLayout l=box(true);l.setGravity(Gravity.CENTER);
         Glyph g=new Glyph(n);g.ink=FG;add(l,g,21,21,0);
         l.setBackground(bg(n==6?ACC:CARD,13));action(l,name,r);
-        add(bar,new Space(this),6,1,0);add(bar,l,42,42,0);
+        add(bar,new Space(this),4,1,0);add(bar,l,40,40,0);return l;
     }
     void build(){
-        root.removeAllViews();LinearLayout bar=box(false);pad(bar,12,8);
+        root.removeAllViews();LinearLayout bar=box(false);pad(bar,10,4);
         ImageView logo=new ImageView(this);logo.setImageResource(getResources().getIdentifier("ctrlra","drawable",getPackageName()));
-        action(logo,"Открыть сервер в Discord",()->openLink(DISCORD));add(bar,logo,39,39,0);
-        TextView title=label("CTRL_RA\nSoundboard",16,FG,true);title.setMaxLines(2);title.setAutoSizeTextTypeUniformWithConfiguration(9,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);pad(title,8,0);
-        action(title,"Открыть сервер CTRL_RA",()->openLink(DISCORD));add(bar,title,0,44,1);
-        tool(bar,5,"Поиск",this::search);tool(bar,6,"Добавить звук",()->edit(null));tool(bar,7,"Настройки и библиотека",this::settings);
+        action(logo,"Открыть сервер в Discord",()->openLink(DISCORD));add(bar,logo,30,30,0);
+        TextView title=label("CTRL_RA",16,FG,true);title.setMaxLines(2);title.setAutoSizeTextTypeUniformWithConfiguration(9,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);pad(title,8,0);
+        action(title,"Открыть сервер CTRL_RA",()->openLink(DISCORD));add(bar,title,0,40,1);
+        tool(bar,5,"Поиск",this::search);
+        floatButton=tool(bar,9,"Поверх окон",this::floating);
+        tool(bar,7,"Настройки и библиотека",this::settings);
+        tool(bar,6,"Добавить звук",()->edit(null));
         add(root,bar,MATCH,WRAP,0);
         query=new EditText(this);query.setHint("Поиск звуков");query.setSingleLine(true);query.setTextSize(15);
         pad(query,18,4);query.setVisibility(View.GONE);
@@ -154,15 +335,15 @@ public final class Panel extends Activity {
             public void onTextChanged(CharSequence s,int a,int b,int c){if(list!=null)refresh(true);}
             public void afterTextChanged(Editable s){}
         });add(root,query,MATCH,46,0);
-        LinearLayout audio=box(false);pad(audio,12,6);audio.setBackground(bg(CARD,14));
-        Glyph speaker=new Glyph(8);add(audio,speaker,21,21,0);
+        LinearLayout audio=box(false);pad(audio,6,0);
+        viewButton=tool(audio,0,"Вид библиотеки",this::chooseView);
+        filterButton=tool(audio,10,"Категории",this::toggleFilters);
         volume=new SeekBar(this);volume.setMax(100);
         volume.setContentDescription("Общая громкость");volume.setProgressTintList(android.content.res.ColorStateList.valueOf(0xff939eff));
-        add(audio,volume,0,42,1);
-        volText=label("",13,FG,false);add(audio,volText,46,40,0);
-        stop=button("■  Стоп все",13,FG,RED,()->mixer.stopAll());add(audio,stop,99,42,0);
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(MATCH,WRAP);
-        p.setMargins(dp(12),0,dp(12),0);root.addView(audio,p);
+        add(audio,volume,0,40,1);
+        volText=label("",13,FG,false);add(audio,volText,40,40,0);
+        stop=button("■ Стоп",13,FG,RED,mixer::stopAll);stop.setContentDescription("Стоп все");add(audio,stop,68,36,0);
+        audio.setPadding(dp(6),0,dp(10),dp(2));add(root,audio,MATCH,42,0);
         volume.setProgress(Math.round(board.master*100));volText.setText(volume.getProgress()+"%");
         volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onProgressChanged(SeekBar s,int i,boolean user){
@@ -171,32 +352,36 @@ public final class Panel extends Activity {
             public void onStartTrackingTouch(SeekBar s){}
             public void onStopTrackingTouch(SeekBar s){schedule();}
         });
-        HorizontalScrollView strip=new HorizontalScrollView(this);strip.setHorizontalScrollBarEnabled(false);
-        filters=box(false);pad(filters,12,6);strip.addView(filters);add(root,strip,MATCH,49,0);
+        strip=new HorizontalScrollView(this);strip.setHorizontalScrollBarEnabled(false);
+        filters=box(false);pad(filters,10,3);strip.addView(filters);add(root,strip,MATCH,43,0);
         orderDone=button("Готово",14,FG,ACC,()->{sorting=false;refresh(false);});
         add(root,orderDone,MATCH,44,0);
         list=new ListView(this);list.setDivider(null);list.setSelector(new ColorDrawable(Color.TRANSPARENT));list.setCacheColorHint(Color.TRANSPARENT);
-        list.setItemsCanFocus(true);list.setClipToPadding(false);pad(list,12,2);
+        list.setItemsCanFocus(true);list.setClipToPadding(false);pad(list,8,2);
+        list.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(r-l!=or-ol&&columns!=columnCount())list.post(()->refresh(true));
+        });
         adapter=new BaseAdapter(){
             public int getCount(){return rows.size();}
             public Object getItem(int i){return rows.get(i);}
             public long getItemId(int i){return i;}
-            public boolean isEnabled(int i){return rows.get(i) instanceof Clip;}
+            public boolean isEnabled(int i){return !(rows.get(i) instanceof String);}
             public View getView(int i,View unused,ViewGroup parent){
                 Object row=rows.get(i);
                 if(row instanceof Clip)return tile((Clip)row);
-                TextView text=label(row.toString(),15,FG,true);pad(text,1,10);return text;
+                if(row instanceof Clip[])return gridRow((Clip[])row);
+                TextView text=label(row.toString(),13,SUB,true);pad(text,3,6);return text;
             }
         };
         list.setAdapter(adapter);add(root,list,MATCH,0,1);
-        summary=label("",13,LITE,true);pad(summary,14,7);summary.setBackgroundColor(SEL);summary.setSingleLine(true);
-        summary.setEllipsize(TextUtils.TruncateAt.END);add(root,summary,MATCH,36,0);
-        LinearLayout bot=box(false);pad(bot,5,6);bot.setBackgroundColor(0xff20212a);
+        summary=label("",13,LITE,true);pad(summary,12,3);summary.setBackgroundColor(SEL);summary.setSingleLine(true);
+        summary.setEllipsize(TextUtils.TruncateAt.END);add(root,summary,MATCH,28,0);
+        LinearLayout bot=box(false);pad(bot,5,3);bot.setBackgroundColor(0xff20212a);
         for(int i=0;i<tabs.length;i++){
             int idx=i;LinearLayout cell=box(true);cell.setGravity(Gravity.CENTER);
-            Glyph g=new Glyph(i);add(cell,g,21,21,0);
-            TextView t=label(tabs[i],10,SUB,true);t.setMaxLines(i==2?2:1);t.setGravity(Gravity.CENTER);t.setAutoSizeTextTypeUniformWithConfiguration(8,11,1,android.util.TypedValue.COMPLEX_UNIT_SP);add(cell,t,MATCH,30,0);
-            action(cell,tabs[i],()->navigate(idx));nav[i]=cell;add(bot,cell,0,57,i==2?1.66f:i==4?1.35f:1f);
+            Glyph g=new Glyph(i);add(cell,g,19,19,0);
+            TextView t=label(i==2?"Сервер":tabs[i],10,SUB,true);t.setMaxLines(i==2?2:1);t.setGravity(Gravity.CENTER);t.setAutoSizeTextTypeUniformWithConfiguration(8,11,1,android.util.TypedValue.COMPLEX_UNIT_SP);add(cell,t,MATCH,19,0);
+            action(cell,tabs[i],()->navigate(idx));nav[i]=cell;add(bot,cell,0,44,i==4?1.25f:1f);
         }
         add(root,bot,MATCH,WRAP,0);
         refresh(true);
@@ -218,6 +403,13 @@ public final class Panel extends Activity {
     }
     void refresh(boolean top){
         if(board==null||list==null)return;
+        columns=columnCount();
+        strip.setVisibility(expanded?View.VISIBLE:View.GONE);
+        filterButton.setBackground(bg(expanded||!category.isEmpty()?SEL:CARD,10));
+        filterButton.setContentDescription(category.isEmpty()?"Категории":"Категория · "+category);
+        Glyph icon=(Glyph)((LinearLayout)viewButton).getChildAt(0);
+        icon.fig=mode==0?2:mode==1?0:11;icon.invalidate();
+        viewButton.setContentDescription("Вид библиотеки · "+modes[mode]);
         filters.removeAllViews();
         chip("Все категории",category.isEmpty(),()->{category="";refresh(true);});
         for(String name:board.categories)chip(name,name.equals(category),()->{category=name;refresh(true);});
@@ -235,27 +427,37 @@ public final class Panel extends Activity {
         rows.clear();
         if(tab==1||tab==4){
             if(tab==1){
-                Collections.sort(found,(a,b)->Integer.compare(b.count,a.count));
-                if(found.size()>6)found.subList(6,found.size()).clear();
+                Pads.topSix(found);
             }else found.removeIf(c->!c.favorite);
             group(tab==1?"Часто используемые":"Избранное",found);
-        }else for(int n=0;n<groups.length;n++)if(tab==0||tab==n+2){
+        }else{
+            if(!sorting){
+                ArrayList<Clip> pins=new ArrayList<>();
+                for(Clip c:found)if(c.pinned&&(tab==0||c.section.equals(groups[tab-2])))pins.add(c);
+                group("Закреплено",pins);
+                found.removeIf(c->c.pinned);
+            }
+            for(int n=0;n<groups.length;n++)if(tab==0||tab==n+2){
             ArrayList<Clip> subset=new ArrayList<>();
             for(Clip c:found)if(c.section.equals(groups[n]))subset.add(c);
             group(labels[n],subset);
+            }
         }
         if(rows.isEmpty())rows.add(tab==3?"Добавьте звук кнопкой ＋":tab==4?"Добавьте звуки звёздочкой":"Нет подходящих звуков");
         adapter.notifyDataSetChanged();if(top)list.setSelection(0);now();
     }
     void group(String title,List<Clip> sounds){
         if(sounds.isEmpty())return;
-        rows.add(title+"   ·   "+sounds.size());rows.addAll(sounds);
+        rows.add(title+"   ·   "+sounds.size()+(category.isEmpty()?"":"   /   "+category));
+        if(columns==1)rows.addAll(sounds);
+        else for(int i=0;i<sounds.size();i+=columns)
+            rows.add(sounds.subList(i,Math.min(i+columns,sounds.size())).toArray(new Clip[0]));
     }
     void now(){
         int n=mixer.total();stop.setAlpha(n>0?1f:.45f);stop.setEnabled(n>0);
         summary.setVisibility(n>0?View.VISIBLE:View.GONE);
         if(n>0){
-            StringBuilder desc=new StringBuilder("Играет: "+n);
+            StringBuilder desc=new StringBuilder("Играет: "+n+(mixer.actual.isEmpty()?"":"  ·  "+mixer.actual));
             for(Clip c:board.clips)if(mixer.copies(c)>0)desc.append("  ·  ").append(c.name);
             summary.setText(desc.toString());
         }
@@ -267,40 +469,50 @@ public final class Panel extends Activity {
         boolean diff=false;for(Clip c:board.clips){Integer prev=counts.put(c,c.count);if(prev==null||prev!=c.count)diff=true;}
         if(diff)schedule();
     }
-    Bitmap bitmap(byte[] bytes){
-        if(bytes==null||bytes.length==0)return null;
-        Bitmap b=art.get(bytes);
-        if(b==null){BitmapFactory.Options opt=new BitmapFactory.Options();opt.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(bytes,0,bytes.length,opt);opt.inJustDecodeBounds=false;opt.inSampleSize=Math.max(1,Math.max(opt.outWidth,opt.outHeight)/112);b=BitmapFactory.decodeByteArray(bytes,0,bytes.length,opt);if(b!=null)art.put(bytes,b);}
-        return b;
+    int columnCount(){
+        int width=list.getWidth()>0?Math.round(list.getWidth()/density):getResources().getConfiguration().screenWidthDp;
+        return sorting?1:Pads.columns(mode,width);
+    }
+    View gridRow(Clip[] cells){
+        LinearLayout row=box(false);
+        for(int i=0;i<columns;i++){
+            View view;
+            if(i<cells.length){
+                Clip c=cells[i];
+                view=studio.pads.pad(this,c,mixer.copies(c),mode==2,()->studio.play(c,false),()->clipMenu(c));
+            }else view=new Space(this);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,WRAP,1);
+            int m=dp(mode==2?2:3);lp.setMargins(m,m,m,m);row.addView(view,lp);
+        }
+        return row;
     }
     View tile(Clip c){
         int count=mixer.copies(c);
-        FrameLayout wrap=new FrameLayout(this);wrap.setPadding(0,0,0,dp(7));
-        LinearLayout row=box(false);row.setBackground(bg(count>0?SEL:CARD,15));row.setMinimumHeight(dp(68));pad(row,3,4);
-        LinearLayout main=box(false);pad(main,6,5);
+        FrameLayout wrap=new FrameLayout(this);wrap.setPadding(0,0,0,dp(4));
+        LinearLayout row=box(false);row.setBackground(bg(count>0?SEL:CARD,15));row.setMinimumHeight(dp(50));pad(row,3,1);
+        LinearLayout main=box(false);pad(main,6,3);
         ImageView img=new ImageView(this);img.setBackground(bg(0xff20222a,10));img.setClipToOutline(true);
-        Bitmap b=bitmap(c.image);if(b!=null)img.setImageBitmap(b);else img.setImageResource(android.R.drawable.ic_media_play);
-        add(main,img,38,38,0);
+        Bitmap b=studio.pads.image(c.image);if(b!=null)img.setImageBitmap(b);else img.setImageResource(android.R.drawable.ic_media_play);
+        add(main,img,34,34,0);
         LinearLayout text=box(true);text.setGravity(Gravity.CENTER_VERTICAL);text.setPadding(dp(9),0,dp(4),0);
-        TextView name=label(c.name,14,FG,true);name.setMaxLines(3);name.setEllipsize(TextUtils.TruncateAt.END);
+        TextView name=label((c.pinned?"◆  ":"")+c.name,14,FG,true);name.setMaxLines(3);name.setEllipsize(TextUtils.TruncateAt.END);
         add(text,name,MATCH,WRAP,0);
         String extra=(c.loop?"↻  ":"")+(c.speed!=1?c.speed+"×  ":"")+(c.volume!=1?Math.round(c.volume*100)+"%  ":"");
         if(count>0)extra="■  Стоп  "+extra;
         if(!extra.isEmpty())add(text,label(extra,11,LITE,false),MATCH,WRAP,0);
         add(main,text,0,WRAP,1);
-        action(main,(count==0?"Проиграть ":"Остановить ")+c.name,()->mixer.play(c,false));
-        main.setOnLongClickListener(v->{edit(c);return true;});
-        add(row,main,0,MATCH,1);main.setMinimumHeight(dp(56));
+        action(main,(count==0?"Проиграть ":"Остановить ")+c.name,()->studio.play(c,false));
+        main.setOnLongClickListener(v->{clipMenu(c);return true;});
+        add(row,main,0,MATCH,1);main.setMinimumHeight(dp(48));
         if(sorting){
             add(row,button("↑",21,LITE,EDGE,()->shift(c,-1)),46,44,0);add(row,new Space(this),6,1,0);
             add(row,button("↓",21,LITE,EDGE,()->shift(c,1)),46,44,0);
         }else{
-            TextView more=button(count>0?"▶ ×"+count:"▶",count>0?12:16,FG,count>0?ACC:0xff41455c,()->mixer.play(c,true));
+            TextView more=button(count>0?"▶ ×"+count:"▶",count>0?12:16,FG,count>0?ACC:0xff41455c,()->studio.play(c,true));
             more.setContentDescription("Запустить ещё раз "+c.name+" · "+count);
             add(row,more,54,44,0);
             TextView star=button(c.favorite?"★":"☆",22,c.favorite?0xffffca65:SUB,0,()->{c.favorite=!c.favorite;refresh(false);schedule();});
-            star.setContentDescription("Избранное · "+c.name);add(row,star,39,50,0);
-            TextView dots=button("⋮",23,SUB,0,()->edit(c));dots.setContentDescription("Изменить "+c.name);add(row,dots,33,50,0);
+            star.setContentDescription("Избранное · "+c.name);add(row,star,40,44,0);
         }
         wrap.addView(row,new FrameLayout.LayoutParams(MATCH,WRAP));return wrap;
     }
@@ -311,32 +523,28 @@ public final class Panel extends Activity {
             if(other.section.equals(c.section)&&rows.contains(other)){Collections.swap(board.clips,i,j);refresh(false);schedule();return;}
         }
     }
-    void schedule(){handler.removeCallbacks(saveLater);handler.postDelayed(saveLater,260);}
-    void saveNow(){
-        handler.removeCallbacks(saveLater);
-        if(board==null||readOnly||io.isShutdown()||loading)return;
-        Board snapshot=board.snapshot();
-        io.execute(()->{
-            try{snapshot.save(getApplicationContext());}
-            catch(Exception e){runOnUiThread(()->info("Не удалось сохранить изменения. Проверьте свободное место."));}
-        });
+    void schedule(){
+        studio.schedule();
+        if(studio.player!=null)studio.player.update();
     }
+    void saveNow(){studio.save();}
     @Override protected void onStop(){
-        if(mixer!=null)mixer.stopAll();
+        visible=false;
+        if(mixer!=null&&!studio.keepPlaying())mixer.stopAll();
         if(importer!=null)importer.pause();
         saveNow();super.onStop();
     }
     @Override protected void onDestroy(){
-        handler.removeCallbacksAndMessages(null);
         if(importer!=null)importer.close();
-        if(mixer!=null)mixer.close();
-        io.shutdown();super.onDestroy();
+        if(studio.panel==this)studio.panel=null;
+        super.onDestroy();
     }
     void back(){
         if(query==null){finish();return;}
         if(query.getVisibility()==View.VISIBLE) hideSearch();
+        else if(expanded)toggleFilters();
         else if(sorting||!category.isEmpty()||tab!=0)navigate(0);
-        else{mixer.stopAll();moveTaskToBack(true);}
+        else{if(!studio.keepPlaying())mixer.stopAll();moveTaskToBack(true);}
     }
     @Override public void onBackPressed(){back();}
     @Override public boolean onKeyDown(int code,KeyEvent e){
@@ -353,7 +561,7 @@ public final class Panel extends Activity {
             }
             if(e.isShiftPressed())key="Shift+"+key;
             for(Clip c:board.clips)if(c.hotkey.equals(key)){
-                if(e.getRepeatCount()==0)mixer.play(c,false);
+                if(e.getRepeatCount()==0)studio.play(c,false);
                 return true;
             }
         }
@@ -381,7 +589,7 @@ public final class Panel extends Activity {
                 File[] files=dir.listFiles();
                 if(files!=null)for(File f:files)if(System.currentTimeMillis()-f.lastModified()>86400000L)f.delete();
                 String key=UUID.randomUUID().toString().replace("-","");
-                try(FileOutputStream s=new FileOutputStream(new File(dir,key+".wav"))){s.write(c.wav);}
+                try(FileOutputStream s=new FileOutputStream(new File(dir,key+".wav"))){s.write(c.exportWav());}
                 String name=c.name.replaceAll("[^\\p{L}\\p{N} _.-]","_");
                 Uri u=new Uri.Builder().scheme("content").authority(ShareProvider.AUTH).appendPath(key).appendPath(name+".wav").build();
                 Intent send=new Intent(Intent.ACTION_SEND).setType("audio/wav").putExtra(Intent.EXTRA_STREAM,u);
@@ -411,25 +619,26 @@ public final class Panel extends Activity {
     }
     void settings(){
         String[] options={
+            "Звук и фон", "Плавающая панель", "Вид библиотеки · "+modes[mode],
             "Наложение звуков  ·  "+(board.multi?"вкл":"выкл"),
             "Выравнивание громкости  ·  "+(board.normalize?"вкл":"выкл"),
             "Изменить порядок звуков","Управление категориями","Сохранить копию JSON","Загрузить копию JSON",
-            "Как передать звук в Discord","Сервер CTRL_RA","Telegram  ·  @ctrl_ra"};
-        new AlertDialog.Builder(this).setTitle("CTRL_RA Soundboard   ·   0.9.0").setItems(options,(d,n)->{
+            "Сервер CTRL_RA","Telegram  ·  @ctrl_ra"};
+        new AlertDialog.Builder(this).setTitle("CTRL_RA Live   ·   0.12.0").setItems(options,(d,n)->{
             switch(n){
-                case 0:board.multi=!board.multi;if(!board.multi)mixer.stopAll();levels();schedule();
+                case 0:controls();break;
+                case 1:floatingSettings();break;
+                case 2:chooseView();break;
+                case 3:board.multi=!board.multi;if(!board.multi)mixer.stopAll();levels();schedule();
                     info(board.multi?"Звуки можно накладывать":"Один звук за раз");break;
-                case 1:board.normalize=!board.normalize;levels();schedule();
+                case 4:board.normalize=!board.normalize;levels();schedule();
                     info(board.normalize?"Выравнивание включено":"Выравнивание выключено");break;
-                case 2:navigate(0);sorting=true;refresh(true);break;
-                case 3:categories();break;
-                case 4:choose(EXPORT,"application/json");break;
-                case 5:choose(IMPORT,"*/*");break;
-                case 6:new AlertDialog.Builder(this).setTitle("Звук в Discord")
-                    .setMessage("В голосовом канале включите демонстрацию экрана со звуком и вернитесь в CTRL_RA Soundboard. Звук смогут услышать зрители трансляции, если телефон и Discord поддерживают захват аудио. Учтите, что на экране могут быть видны уведомления.\n\nПриложение не подменяет микрофон. Чтобы отправить запись файлом, откройте ⋮ у звука и выберите «Поделиться WAV».")
-                    .setPositiveButton("Понятно",null).show();break;
-                case 7:openLink(DISCORD);break;
-                case 8:openLink(TELEGRAM);break;
+                case 5:navigate(0);sorting=true;refresh(true);break;
+                case 6:categories();break;
+                case 7:choose(EXPORT,"application/json");break;
+                case 8:choose(IMPORT,"*/*");break;
+                case 9:openLink(DISCORD);break;
+                case 10:openLink(TELEGRAM);break;
             }
         }).show();
     }
@@ -478,7 +687,7 @@ public final class Panel extends Activity {
             .setPositiveButton("Заменить",(d,i)->backup(u,true)).setNegativeButton("Отмена",null).show();
     }
     void backup(Uri u,boolean restore){
-        mixer.stopAll();saveNow();loading=true;
+        mixer.stopAll();saveNow();loading=true;studio.busy=true;
         AlertDialog busy=new AlertDialog.Builder(this).setMessage(restore?"Проверяем библиотеку…":"Сохраняем копию…").setCancelable(false).show();
         Board snapshot=board.snapshot();
         io.execute(()->{
@@ -492,16 +701,23 @@ public final class Panel extends Activity {
                     data=null;
                 }
                 runOnUiThread(()->{
+                    studio.busy=false;
+                    if(restore){
+                        studio.board=data;studio.readOnly=false;studio.mixer.stopAll();
+                        studio.mixer.level(data.master,data.normalize,data.multi);
+                        if(studio.panel!=null&&studio.panel!=this)studio.panel.ready();
+                    }
                     if(isDestroyed())return;
                     loading=false;busy.dismiss();
                     if(restore){
-                        board=data;readOnly=false;counts.clear();art.clear();levels();
+                        board=data;readOnly=false;studio.updateControls();counts.clear();levels();
                         volume.setProgress(Math.round(board.master*100));navigate(0);
                     }
                     info(restore?"Загружено звуков: "+board.clips.size():"Копия сохранена");
                 });
             }catch(Exception|OutOfMemoryError ex){
                 runOnUiThread(()->{
+                    studio.busy=false;
                     if(isDestroyed())return;
                     loading=false;busy.dismiss();
                     info(restore?"Не удалось прочитать копию. Проверьте размер и формат JSON.":"Ошибка записи копии");

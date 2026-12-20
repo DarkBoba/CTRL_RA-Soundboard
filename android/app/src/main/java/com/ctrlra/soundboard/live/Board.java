@@ -1,4 +1,4 @@
-package com.ctrlra.soundboard.plus;
+package com.ctrlra.soundboard.live;
 
 import android.content.Context;
 import android.graphics.Bitmap;
@@ -75,7 +75,7 @@ final class Board {
                 r.endObject();
                 if(additionsOnly && (!c.id.matches("s(3[7-9]|4[0-8])|n(0[1-9]|1[01])") || seen.contains(c.id))) continue;
                 if(b.clips.size()>=500) break;
-                c.wav = b.media(ctx, "stock/" + c.id + ".wav", true);
+                b.bundled(ctx,c,"stock/" + c.id + ".wav");
                 c.image = c.defaultImage = b.media(ctx, "stock/" + c.id + ".png", false);
                 b.clips.add(c);
             }
@@ -200,6 +200,7 @@ final class Board {
                 case "section": c.section = string(r, 16); break;
                 case "category": c.category = string(r, 40); break;
                 case "hotkey": c.hotkey = string(r, 32); break;
+                case "pinned": c.pinned = r.nextBoolean(); break;
                 case "favorite": c.favorite = r.nextBoolean(); break;
                 case "loop": c.loop = r.nextBoolean(); break;
                 case "count":
@@ -214,6 +215,10 @@ final class Board {
                     input.token = max + 4096;
                     String value = string(r, max);
                     input.token = 16384;
+                    if(local&&audio&&STOCK.matcher(value).matches()&&value.endsWith(".wav")){
+                        bundled(ctx,c,value);
+                        break;
+                    }
                     byte[] data = local ? media(ctx, value, audio) : decode(value, audio);
                     if (audio) c.wav = data;
                     else if (field.equals("image")) c.image = data;
@@ -231,7 +236,7 @@ final class Board {
             // Old Windows backups left the classic clips' audio empty.
             String base = "stock/" + c.id;
             byte[] stock = media(ctx, base + ".wav", true);
-            if ((c.wav == null && c.id.startsWith("c")) || Arrays.equals(c.wav, stock)) c.wav = stock;
+            if ((c.wav == null && c.id.startsWith("c")) || Arrays.equals(c.wav, stock)) bundled(ctx,c,base+".wav");
             byte[] icon = media(ctx, base + ".png", false);
             if (Arrays.equals(c.image, icon)) c.image = icon;
             if (Arrays.equals(c.defaultImage, icon)) c.defaultImage = icon;
@@ -254,7 +259,7 @@ final class Board {
     }
 
     private static int length(byte[] a) { return a == null ? 0 : a.length; }
-    private static int bytes(Clip c) { return length(c.wav) + length(c.image) + length(c.defaultImage); }
+    private static int bytes(Clip c) { return c.audioSize() + length(c.image) + length(c.defaultImage); }
     private static void require(boolean valid, String message) throws IOException {
         if (!valid) throw new IOException(message);
     }
@@ -276,11 +281,29 @@ final class Board {
             require(c.volume >= 0 && c.volume <= 1 && c.speed >= .5f && c.speed <= 2 &&
                     (c.hotkey.isEmpty() || (KEY.matcher(c.hotkey).matches() && keys.add(c.hotkey))),
                     "Проверьте громкость, скорость и горячие клавиши");
-            require(length(c.wav) >= 48 && length(c.wav) <= WAV_MAX &&
+            require(c.audioSize() >= 48 && c.audioSize() <= WAV_MAX &&
                     length(c.image) <= PNG_MAX && length(c.defaultImage) <= PNG_MAX,
                     "Проверьте запись или обложку «" + c.name + "»");
             size += bytes(c);
             require(size <= MEDIA_LIMIT, "Недостаточно памяти для такой библиотеки");
+        }
+    }
+
+    private void bundled(Context ctx, Clip c, String path) throws IOException {
+        require(STOCK.matcher(path).matches()&&path.endsWith(".wav"),"Некорректный ресурс");
+        try (android.content.res.AssetFileDescriptor asset=ctx.getAssets().openFd(path);
+             FileInputStream stream=new FileInputStream(asset.getFileDescriptor())) {
+            long length=asset.getLength();
+            require(length>=48&&length<=WAV_MAX&&length%4==0,"Размер WAV");
+            ByteBuffer pcm=stream.getChannel().map(java.nio.channels.FileChannel.MapMode.READ_ONLY,
+                    asset.getStartOffset(),length).order(ByteOrder.LITTLE_ENDIAN);
+            require(pcm.getInt(0)==0x46464952&&pcm.getInt(8)==0x45564157&&pcm.getInt(12)==0x20746d66
+                    &&pcm.getShort(20)==1&&pcm.getShort(22)==2&&pcm.getInt(24)==44100&&pcm.getShort(34)==16
+                    &&pcm.getInt(36)==0x61746164&&pcm.getInt(40)==length-44,"Заголовок WAV");
+            c.mapped=pcm;c.asset=path;c.wav=null;
+        }catch(IOException|UnsupportedOperationException ex){
+            // A custom packager may compress assets or add RIFF metadata.
+            c.mapped=null;c.asset=null;c.wav=media(ctx,path,true);
         }
     }
 
@@ -416,9 +439,10 @@ final class Board {
             w.beginObject().name("id").value(c.id).name("name").value(c.name);
             w.name("section").value(c.section).name("category").value(c.category);
             w.name("hotkey").value(c.hotkey).name("favorite").value(c.favorite);
+            w.name("pinned").value(c.pinned);
             w.name("loop").value(c.loop).name("count").value(c.count);
             w.name("volume").value(Float.valueOf(c.volume)).name("speed").value(Float.valueOf(c.speed));
-            w.name("audio").value(store(c.wav, true, dir, live));
+            w.name("audio").value(c.mapped!=null&&dir!=null?c.asset:store(c.exportWav(), true, dir, live));
             w.name("image").value(store(c.image, false, dir, live));
             w.name("defaultImage").value(store(c.defaultImage, false, dir, live));
             w.endObject();

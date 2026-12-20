@@ -1,12 +1,14 @@
-package com.ctrlra.soundboard.plus;
+package com.ctrlra.soundboard.live;
 
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
+import android.media.AudioDeviceInfo;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
 import java.util.ArrayList;
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.WeakHashMap;
 import java.util.function.Consumer;
@@ -19,10 +21,26 @@ final class Mixer {
     private final Consumer<String> error;
     private final Object lock = new Object();
     private final ArrayList<Voice> voices = new ArrayList<>();
-    private final WeakHashMap<byte[], Float> gains = new WeakHashMap<>();
+    private final WeakHashMap<Clip, Float> gains = new WeakHashMap<>();
     private float master = 1;
     private boolean normalize, multi = true, closed;
     private int generation;
+    private AudioDeviceInfo requested;
+    volatile String actual="";
+
+    void route(AudioDeviceInfo device){
+        synchronized(lock){
+            if(requested!=device){
+                requested=device; generation++; actual="";
+            }
+        }
+    }
+
+    private static final class RouteException extends RuntimeException {}
+    private static boolean matches(AudioDeviceInfo a,AudioDeviceInfo b){
+        return a.getId()==b.getId() || (a.getType()==AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                && b.getType()==AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE);
+    }
 
     Mixer(Runnable onChanged, Consumer<String> error) {
         this.changed = onChanged;
@@ -34,16 +52,16 @@ final class Mixer {
         return Float.isNaN(value) ? 1f : Math.max(min, Math.min(max, value));
     }
 
-    private static int sample(byte[] pcm, int offset) {
-        return (pcm[offset] & 255) | (pcm[offset + 1] << 8);
+    private static int sample(ByteBuffer pcm, int offset) {
+        return pcm.getShort(offset);
     }
 
     // Sample at most 8192 stereo frames per distinct WAV. Target -18 dBFS RMS,
     // leaving a little peak headroom and limiting the boost on near-silent clips.
-    private float gain(byte[] wav) {
-        Float cached = gains.get(wav);
+    private float gain(Clip clip, ByteBuffer wav) {
+        Float cached = gains.get(clip);
         if (cached != null) return cached;
-        int frames = (wav.length - HEADER) / 4;
+        int frames = (wav.capacity() - HEADER) / 4;
         int count = Math.min(8192, frames), peak = 0;
         double energy = 0;
         for (int i = 0; i < count; i++) {
@@ -54,13 +72,13 @@ final class Mixer {
         }
         float factor = peak == 0 ? 1f : (float) Math.min(4.0,
                 Math.min(31000.0 / peak, 4125.0 / Math.sqrt(energy / (2 * count))));
-        gains.put(wav, factor);
+        gains.put(clip, factor);
         return factor;
     }
 
     private static final class Voice {
         final Clip clip;
-        final byte[] wav;
+        final ByteBuffer wav;
         final int length;
         float volume, speed;
         boolean loop;
@@ -70,8 +88,8 @@ final class Mixer {
 
         Voice(Clip clip) {
             this.clip = clip;
-            wav = clip.wav;
-            length = (wav.length - HEADER) / 4;
+            wav = clip.pcm();
+            length = (wav.capacity() - HEADER) / 4;
         }
 
         void mix(float[] sum, int bufferFrames) {
@@ -106,7 +124,7 @@ final class Mixer {
 
     private void update(Voice voice) {
         Clip c = voice.clip;
-        voice.volume = master * clamp(c.volume, 0, 2) * (normalize ? gain(voice.wav) : 1f);
+        voice.volume = master * clamp(c.volume, 0, 2) * (normalize ? gain(voice.clip, voice.wav) : 1f);
         voice.speed = clamp(c.speed, .5f, 2);
         voice.loop = c.loop;
     }
@@ -139,8 +157,8 @@ final class Mixer {
             stop(clip);
             return;
         }
-        if (clip == null || clip.wav == null || clip.wav.length < HEADER + 4
-                || (clip.wav.length - HEADER) % 4 != 0) {
+        if (clip == null || clip.audioSize() < HEADER + 4
+                || (clip.audioSize() - HEADER) % 4 != 0) {
             error.accept("Нет звука для воспроизведения. Выберите аудиофайл.");
             return;
         }
@@ -228,7 +246,9 @@ final class Mixer {
                 main.post(() -> {
                     if (!closed) {
                         changed.run();
-                        error.accept("Не удалось воспроизвести звук. Проверьте устройство вывода.");
+                        error.accept(failure instanceof RouteException
+                            ? "Android не выбрал указанный выход. Воспроизведение остановлено. Выберите другой выход или Авто."
+                            : "Не удалось воспроизвести звук. Проверьте устройство вывода.");
                     }
                 });
             } finally {
@@ -242,9 +262,33 @@ final class Mixer {
         short[] out = new short[sum.length];
         int bufferFrames = track.getBufferSizeInFrames();
         int session;
-        synchronized (lock) { session = generation; }
+        AudioDeviceInfo device;
+        synchronized (lock) { session = generation; device=requested; actual=""; }
+        if(!track.setPreferredDevice(device) && device!=null)throw new RouteException();
         track.play();
+        // Prime the route with silence before sending a clip to an explicit output.
+        if(device!=null){
+            for(int i=0;i<32;i++){
+                synchronized(lock){if(closed||session!=generation||voices.isEmpty())break;}
+                AudioDeviceInfo active=track.getRoutedDevice();
+                if(active!=null&&matches(device,active))break;
+                if(track.write(out,0,out.length,AudioTrack.WRITE_NON_BLOCKING)<0)throw new RouteException();
+                Thread.sleep(6);
+            }
+        }
+        int check=0;
         while (true) {
+            if(check++%10==0){
+                AudioDeviceInfo active=track.getRoutedDevice();
+                synchronized(lock){
+                    if(closed||session!=generation||voices.isEmpty())break;
+                    if(device!=null&&(active==null||!matches(device,active)))throw new RouteException();
+                    if(active!=null){
+                        String next=Studio.name(active);
+                        if(!actual.equals(next)){actual=next;main.post(changed);}
+                    }
+                }
+            }
             Arrays.fill(sum, 0f);
             synchronized (lock) {
                 if (closed || voices.isEmpty() || session != generation) break;

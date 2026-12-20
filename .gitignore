@@ -28,3 +28,9 @@ dist/
 Thumbs.db
 /windows/Soundboard.html
 /windows/SHA256.txt
+
+# Local signing backups and verification outputs
+*_PRIVATE.*
+*.class
+/android/verification/classes/
+/android/verification/dex/

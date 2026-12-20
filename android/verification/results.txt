@@ -1,0 +1,40 @@
+CTRL_RA Live 0.12.0 • Android 10 (API 29, x86)
+
+PASS board
+PASS library ready
+PASS list
+PASS compact grid
+PASS grid and categories
+PASS collapse categories
+PASS pinned first
+PASS pin survives disk reload
+PASS foreground + audio
+PASS background + continued playback
+PASS idle service stopped
+PASS resumed
+PASS overlay
+PASS grid mode restored
+PASS six frequent sounds
+PASS all sounds
+PASS overlay pin
+PASS snap left
+PASS resize
+PASS lock and opacity
+PASS restore panel
+PASS minimize
+PASS expand
+PASS custom tab
+PASS overlay after leaving
+PASS overlay ready
+PASS auto minimize
+PASS play from overlay
+PASS overlay stop
+PASS speaker present
+PASS speaker actual route
+PASS close
+
+JVM
+PASS stereo, loop, gain, layering, end of clip
+
+APK SHA-256
+9a5c31c8a7f50b0fc25db0fa35a92b7fb2bc7a68306751553dd1c87d73cd1ef4
