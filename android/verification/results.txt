@@ -1,49 +1,33 @@
-CTRL_RA Soundboard 0.12.1
-PASS Android label, package, versionCode 1201
-PASS APK v3 signature, unchanged certificate and permissions
-PASS ZIP integrity, zipalign, 131 unchanged assets
-PASS JVM stereo, loop, gain, layering, end of clip
-
+CTRL_RA Soundboard 0.14.0 • Android • 2026-12-22
 APK SHA-256
-5ee53cf36c299d7a339b0d95f6b4442a8096ab4bbc01a127a3a6e8e5197010df
+58c06f9c1558f3e09431c27fc54d24bd27744b612c9d13d0c8dfae024dc25f87
 
-Previous instrumentation run • 0.12.0 • Android 10 (API 29, x86)
+PASS application label, package com.ctrlra.soundboard.live, versionCode 1400
+PASS ZIP integrity, zipalign, APK v3 signature
+PASS same signing certificate, permissions and 131 assets as 0.12.1
 
-PASS board
-PASS library ready
-PASS list
-PASS compact grid
-PASS grid and categories
-PASS collapse categories
-PASS pinned first
-PASS pin survives disk reload
-PASS foreground + audio
-PASS background + continued playback
-PASS idle service stopped
-PASS resumed
-PASS overlay
-PASS grid mode restored
-PASS six frequent sounds
-PASS all sounds
-PASS overlay pin
-PASS snap left
-PASS resize
-PASS lock and opacity
-PASS restore panel
-PASS minimize
-PASS expand
-PASS custom tab
-PASS overlay after leaving
-PASS overlay ready
-PASS auto minimize
-PASS play from overlay
-PASS overlay stop
-PASS speaker present
-PASS speaker actual route
-PASS close
-
-JVM
+JVM • 16/16
 PASS stereo, loop, gain, layering, end of clip
+PASS empty history and selection
+PASS bounded newest-first history
+PASS single sound
+PASS random respects selection and avoids immediate repetition
+PASS shared membership without duplicates
+PASS unique names
+PASS independent set order
+PASS cannot accidentally change section
+PASS insertion earlier
+PASS insertion later
+PASS isolated snapshot
+PASS resolve by ID after edit
+PASS deletion cleans sets and history
+PASS reject unknown IDs
+PASS reject duplicate entries
 
-APK SHA-256
-9a5c31c8a7f50b0fc25db0fa35a92b7fb2bc7a68306751553dd1c87d73cd1ef4
+JVM • BackupCheck • 4/4
+PASS legacy JSON + custom WAV
+PASS JSON sets and color without history
+PASS 500 clips and 50 independently ordered sets with 25000 references
+PASS disk persistence with 50 recent plays
+
+Android instrumentation • incomplete (see QA.txt)

@@ -3,7 +3,7 @@ package com.ctrlra.soundboard.live;
 final class Clip {
     String id="",name="",section="custom",category="",hotkey="";
     boolean favorite,loop,pinned;
-    int count;
+    int count,color;
     float volume=1f,speed=1f;
     byte[] wav,image,defaultImage;
 
@@ -22,7 +22,7 @@ final class Clip {
     Clip copy(){
         Clip c=new Clip();
         c.id=id;c.name=name;c.section=section;c.category=category;c.hotkey=hotkey;
-        c.pinned=pinned;c.favorite=favorite;c.loop=loop;c.count=count;c.volume=volume;c.speed=speed;
+        c.color=color;c.pinned=pinned;c.favorite=favorite;c.loop=loop;c.count=count;c.volume=volume;c.speed=speed;
         c.wav=wav;c.mapped=mapped;c.asset=asset;c.image=image;c.defaultImage=defaultImage;
         return c;
     }

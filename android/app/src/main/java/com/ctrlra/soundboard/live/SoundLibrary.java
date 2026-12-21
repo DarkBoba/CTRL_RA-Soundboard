@@ -1,0 +1,85 @@
+package com.ctrlra.soundboard.live;
+
+import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
+
+/** ID references keep memberships and history independent of media and edits. */
+final class SoundLibrary {
+    static final int MAX_SETS=50, MAX_HISTORY=50;
+    static final String[] colorNames={"Без метки","Красная","Оранжевая","Жёлтая","Зелёная","Голубая","Фиолетовая","Розовая"};
+    static final int[] colors={0,0xffff686e,0xffffa361,0xffffd766,0xff51d59b,0xff61caff,0xffad98ff,0xffff86c4};
+    static final class SoundSet {
+        String name;
+        final ArrayList<String> ids=new ArrayList<>();
+        SoundSet(String name){this.name=name;}
+        void include(Clip clip,boolean add){
+            if(!add)ids.remove(clip.id);
+            else if(!ids.contains(clip.id))ids.add(clip.id);
+        }
+    }
+
+    final ArrayList<SoundSet> sets=new ArrayList<>();
+    final ArrayList<String> history=new ArrayList<>();
+
+    void copyTo(SoundLibrary other){
+        for(SoundSet set:sets){
+            SoundSet copy=new SoundSet(set.name);
+            copy.ids.addAll(set.ids);
+            other.sets.add(copy);
+        }
+        other.history.addAll(history);
+    }
+    boolean validName(String name,SoundSet except){
+        if(name.isEmpty()||name.length()>40||!name.trim().equals(name))return false;
+        for(SoundSet set:sets)if(set!=except&&name.equalsIgnoreCase(set.name))return false;
+        return true;
+    }
+    boolean valid(Set<String> ids){
+        if(history.size()>MAX_HISTORY||sets.size()>MAX_SETS||!ids.containsAll(history))return false;
+        for(SoundSet set:sets){
+            if(!validName(set.name,set)||!ids.containsAll(set.ids)||
+                    new HashSet<>(set.ids).size()!=set.ids.size())return false;
+        }
+        return true;
+    }
+    void remove(Clip clip){
+        history.removeAll(Collections.singleton(clip.id));
+        for(SoundSet set:sets)set.include(clip,false);
+    }
+    void started(Clip clip){
+        history.add(0,clip.id);
+        if(history.size()>MAX_HISTORY)history.remove(history.size()-1);
+    }
+    static ArrayList<Clip> resolve(List<Clip> clips,List<String> ids){
+        Map<String,Clip> byId=new HashMap<>();
+        for(Clip c:clips)byId.put(c.id,c);
+        ArrayList<Clip> result=new ArrayList<>();
+        for(String id:ids){
+            Clip c=byId.get(id);
+            if(c!=null)result.add(c);
+        }
+        return result;
+    }
+    Clip last(List<Clip> clips){
+        if(!history.isEmpty())for(Clip c:clips)if(c.id.equals(history.get(0)))return c;
+        return null;
+    }
+    Clip random(List<Clip> clips){
+        if(clips.isEmpty())return null;
+        ArrayList<Clip> options=new ArrayList<>(new LinkedHashSet<>(clips));
+        if(options.size()>1)options.remove(last(options));
+        return options.get(ThreadLocalRandom.current().nextInt(options.size()));
+    }
+    static boolean move(List<Clip> clips,SoundSet set,Clip from,Clip to){
+        if(from==null||to==null||from==to)return false;
+        if(set!=null)return insert(set.ids,from.id,to.id);
+        if(from.pinned!=to.pinned||(!from.pinned&&!from.section.equals(to.section)))return false;
+        return insert(clips,from,to);
+    }
+    private static <T> boolean insert(List<T> list,T from,T to){
+        int a=list.indexOf(from),b=list.indexOf(to);
+        if(a<0||b<0||a==b)return false;
+        list.add(b,list.remove(a));
+        return true;
+    }
+}

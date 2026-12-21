@@ -18,6 +18,7 @@ final class Mixer {
     private static final int RATE = 44100, BLOCK = 256, HEADER = 44, MAX_COPIES = 16;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable changed;
+    private final Consumer<Clip> started;
     private final Consumer<String> error;
     private final Object lock = new Object();
     private final ArrayList<Voice> voices = new ArrayList<>();
@@ -42,7 +43,8 @@ final class Mixer {
                 && b.getType()==AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE);
     }
 
-    Mixer(Runnable onChanged, Consumer<String> error) {
+    Mixer(Runnable onChanged, Consumer<String> error, Consumer<Clip> started) {
+        this.started=started;
         this.changed = onChanged;
         this.error = error;
         new Thread(this::run, "CTRL_RA audio").start();
@@ -312,19 +314,20 @@ final class Mixer {
             }
             synchronized (lock) {
                 if (closed || session != generation) break;
-                for (int i = voices.size() - 1; i >= 0; i--) {
+                for (int i = 0; i < voices.size(); i++) {
                     Voice v = voices.get(i);
                     if (!v.started && v.rendered) {
                         v.started = true;
                         main.post(() -> {
                             if (!closed) {
-                                v.clip.count++;
+                                if(v.clip.count<Integer.MAX_VALUE)v.clip.count++;
+                                started.accept(v.clip);
                                 changed.run();
                             }
                         });
                     }
                     if (v.tail == 0) {
-                        voices.remove(i);
+                        voices.remove(i--);
                         main.post(() -> { if (!closed) changed.run(); });
                     }
                 }

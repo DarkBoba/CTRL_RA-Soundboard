@@ -20,7 +20,10 @@ final class Floating {
     private final ArrayList<Clip> items=new ArrayList<>();
     private final String[] names={"Все","★","Мои","Частые"};
     private final TextView[] tabs=new TextView[4];
-    private TextView header,stop;
+    private TextView header,stop,more;
+    private boolean actions,recent;
+    private SoundLibrary.SoundSet selected;
+    private final ArrayList<String> choices=new ArrayList<>();
     private BaseAdapter adapter;
     private GridView list;
     private TextView empty;
@@ -136,11 +139,14 @@ final class Floating {
         boundW=w;boundH=h;
         pos.width=Math.min(small?dp(50):width,w);pos.height=Math.min(small?dp(50):height,h);
         if(!small&&list!=null){
-            int columns=Math.max(2,Math.min(6,(pos.width-dp(10))/dp(72)));
+            int columns=columns();
             if(list.getNumColumns()!=columns)list.setNumColumns(columns);
         }
         pos.x=Math.max(0,Math.min(w-pos.width,pos.x));pos.y=Math.max(0,Math.min(h-pos.height,pos.y));
         if(attached)try{wm.updateViewLayout(window,pos);}catch(RuntimeException denied){app.ui.post(()->app.setOverlay(false));}
+    }
+    private int columns(){
+        return actions?1:Math.max(2,Math.min(6,(pos.width-dp(10))/dp(72)));
     }
     void show(){
         build();resize();wm.addView(window,pos);attached=true;
@@ -184,14 +190,15 @@ final class Floating {
             app.message(locked?"Размер и положение зафиксированы":"Панель разблокирована");
         });
         put(title,lockButton,36,36,0);
-        TextView min=key("−",0,this::toggle);min.setTextSize(21);min.setContentDescription("Свернуть");
-        put(title,min,36,36,0);
+        more=key("⋯",EDGE,()->{actions=!actions;refresh();list.setSelection(0);});
+        more.setTextSize(20);more.setContentDescription("Быстрые действия и наборы");
+        put(title,more,36,36,0);
         TextView close=key("×",0,()->app.setOverlay(false));close.setTextSize(21);close.setContentDescription("Скрыть панель");
         put(title,close,36,36,0);put(window,title,MATCH,38,0);
         LinearLayout strip=box(false);
         for(int i=0;i<tabs.length;i++){
             int n=i;
-            tabs[i]=key(names[i],0,()->{tab=n;savePosition();refresh();list.setSelection(0);});
+            tabs[i]=key(names[i],0,()->{actions=false;recent=false;selected=null;tab=n;savePosition();refresh();list.setSelection(0);});
             if(i==1)tabs[i].setContentDescription("Избранное");
             tabs[i].setTextSize(12);
             put(strip,tabs[i],0,32,i==3?1.45f:1f);
@@ -203,10 +210,16 @@ final class Floating {
         list.setNumColumns(3);list.setClipToPadding(false);list.setPadding(0,dp(2),0,dp(2));
         list.setVerticalScrollBarEnabled(false);
         adapter=new BaseAdapter(){
-            public int getCount(){return items.size();}
-            public Object getItem(int i){return items.get(i);}
+            public int getCount(){return actions?choices.size():items.size();}
+            public Object getItem(int i){return actions?choices.get(i):items.get(i);}
             public long getItemId(int i){return i;}
             public View getView(int i,View unused,ViewGroup parent){
+                if(actions){
+                    TextView option=key(choices.get(i),CARD,()->choose(i));
+                    option.setGravity(Gravity.CENTER_VERTICAL);option.setPadding(dp(10),0,dp(8),0);
+                    option.setLayoutParams(new AbsListView.LayoutParams(MATCH,dp(42)));
+                    return option;
+                }
                 Clip c=items.get(i);
                 return app.pads.pad(ctx,c,app.mixer.copies(c),true,()->{
                     boolean start=app.mixer.copies(c)==0;
@@ -240,6 +253,18 @@ final class Floating {
         put(window,bottom,MATCH,38,0);
         refresh();
     }
+    private void choose(int i){
+        actions=false;
+        if(i<=1){
+            Clip clip=i==0?app.board.library.last(app.board.clips):app.board.library.random(items);
+            refresh();
+            if(app.restart(clip)&&!small&&location.getBoolean("auto",false))toggle();
+            return;
+        }
+        selected=null;recent=i==2;
+        if(i>=3&&i-3<app.board.library.sets.size())selected=app.board.library.sets.get(i-3);
+        refresh();list.setSelection(0);
+    }
     void volume(int delta){
         int value=Math.max(0,Math.min(100,Math.round(app.board.master*100)+delta));
         app.board.master=value/100f;
@@ -255,15 +280,35 @@ final class Floating {
         lockButton.setColorFilter(locked?0xffffffff:SUB);
         lockButton.setBackground(shape(locked?ACC:0,10));
         lockButton.setContentDescription(locked?"Разблокировать панель":"Зафиксировать панель");
-        header.setText("⠿  "+app.appName+"  "+Math.round(app.board.master*100)+"%");
+        SoundLibrary library=app.board.library;
+        if(selected!=null&&!library.sets.contains(selected))selected=null;
+        String title=actions?"Действия":recent?"История":selected!=null?selected.name:app.appName;
+        header.setText("⠿  "+title+"  "+Math.round(app.board.master*100)+"%");
+        more.setText(actions?"‹":"⋯");
+        more.setContentDescription(actions?"К звукам":"Быстрые действия и наборы");
+        if(list.getNumColumns()!=columns())list.setNumColumns(columns());
         stop.setText(count>0?"■  Стоп · "+count:"■  Стоп");
         stop.setAlpha(count==0?.58f:1f);
-        for(int i=0;i<tabs.length;i++)tabs[i].setBackground(shape(i==tab?ACC:0,10));
+        for(int i=0;i<tabs.length;i++)
+            tabs[i].setBackground(shape(!actions&&!recent&&selected==null&&i==tab?ACC:0,10));
         items.clear();
-        for(Clip c:app.board.clips)if(tab==0||tab==3||(tab==1&&c.favorite)||(tab==2&&"custom".equals(c.section)))items.add(c);
-        if(tab==3)Pads.topSix(items);
-        else items.sort((a,b)->Boolean.compare(b.pinned,a.pinned));
-        empty.setText(tab==1?"Отметьте звуки звёздочкой":"Нет звуков");
+        if(selected!=null)items.addAll(SoundLibrary.resolve(app.board.clips,selected.ids));
+        else if(recent)items.addAll(SoundLibrary.resolve(app.board.clips,library.history));
+        else{
+            for(Clip c:app.board.clips)if(tab==0||tab==3||(tab==1&&c.favorite)||(tab==2&&"custom".equals(c.section)))items.add(c);
+            if(tab==3)Pads.topSix(items);
+            else items.sort((a,b)->Boolean.compare(b.pinned,a.pinned));
+        }
+        choices.clear();
+        if(actions){
+            Clip last=library.last(app.board.clips);
+            choices.add(last==null?"Повторить последний":"Повторить · "+last.name);
+            choices.add("Случайный звук · "+items.size());
+            choices.add("История · "+library.history.size());
+            for(SoundLibrary.SoundSet set:library.sets)choices.add("Набор · "+set.name);
+        }
+        empty.setText(recent?"История пока пуста":selected!=null?"В наборе нет звуков":
+                tab==1?"Отметьте звуки звёздочкой":"Нет звуков");
         adapter.notifyDataSetChanged();
     }
 }

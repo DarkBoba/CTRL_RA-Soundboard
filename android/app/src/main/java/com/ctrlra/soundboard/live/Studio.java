@@ -29,7 +29,12 @@ public final class Studio extends Application {
         prefs=getSharedPreferences("audio",MODE_PRIVATE);
         background=prefs.getBoolean("background",false);
         audio=getSystemService(AudioManager.class);
-        mixer=new Mixer(this::changed,this::message);
+        mixer=new Mixer(this::changed,this::message,c->{
+            if(board!=null&&!busy&&board.clips.contains(c)){
+                board.library.started(c);
+                schedule();
+            }
+        });
         audio.registerAudioDeviceCallback(new AudioDeviceCallback(){
             @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] gone){
                 if(output==null)return;
@@ -71,6 +76,13 @@ public final class Studio extends Application {
         if(busy||board==null||!board.clips.contains(c))return;
         mixer.play(c,stack);
         ensurePlayer();
+    }
+    boolean restart(Clip c){
+        if(c==null){message("Нет звуков для запуска");return false;}
+        if(busy||board==null||!board.clips.contains(c))return false;
+        mixer.stop(c);
+        play(c,false);
+        return true;
     }
     void ensurePlayer(){
         if(player!=null){player.update();return;}

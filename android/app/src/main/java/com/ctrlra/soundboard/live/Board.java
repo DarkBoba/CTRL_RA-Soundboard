@@ -18,6 +18,7 @@ import java.util.regex.Pattern;
 final class Board {
     final ArrayList<Clip> clips = new ArrayList<>();
     final ArrayList<String> categories = new ArrayList<>();
+    final SoundLibrary library=new SoundLibrary();
     boolean multi = true, normalize;
     float master = .7f;
 
@@ -40,6 +41,7 @@ final class Board {
         b.multi = multi;
         b.normalize = normalize;
         b.categories.addAll(categories);
+        library.copyTo(b.library);
         for (Clip c : clips) b.clips.add(c.copy());
         return b;
     }
@@ -160,6 +162,31 @@ final class Board {
                 case "multi": multi = r.nextBoolean(); break;
                 case "normalize": normalize = r.nextBoolean(); break;
                 case "localVolume": master = number(r, 0, 1); break;
+                case "history":
+                    if(local)readIds(r,input,library.history,SoundLibrary.MAX_HISTORY);
+                    else r.skipValue();
+                    break;
+                case "soundSets":
+                    r.beginArray();
+                    while(r.hasNext()){
+                        require(library.sets.size()<SoundLibrary.MAX_SETS,"Слишком много наборов");
+                        input.token=16384;
+                        SoundLibrary.SoundSet set=new SoundLibrary.SoundSet("");
+                        r.beginObject();
+                        Set<String> fields=new HashSet<>();
+                        while(r.hasNext()){
+                            String key=r.nextName();
+                            require(fields.size()<16&&fields.add(key),"Неверное поле набора");
+                            if("name".equals(key))set.name=string(r,40);
+                            else if("ids".equals(key))readIds(r,input,set.ids,500);
+                            else r.skipValue();
+                        }
+                        r.endObject();
+                        require(fields.contains("ids"),"Нет списка звуков набора");
+                        library.sets.add(set);
+                    }
+                    r.endArray();
+                    break;
                 case "categories":
                     r.beginArray();
                     while (r.hasNext()) {
@@ -186,6 +213,16 @@ final class Board {
         require(seen.contains("clips") && seen.contains("localVolume"), "Неполная библиотека");
     }
 
+    private static void readIds(JsonReader r,LimitedReader input,List<String> ids,int limit) throws IOException {
+        r.beginArray();
+        while(r.hasNext()){
+            require(ids.size()<limit,"Слишком много записей");
+            input.token=16384;
+            ids.add(string(r,120));
+        }
+        r.endArray();
+    }
+
     private Clip readClip(Context ctx, JsonReader r, LimitedReader input, boolean local) throws IOException {
         Clip c = new Clip();
         Set<String> fields = new HashSet<>();
@@ -200,6 +237,7 @@ final class Board {
                 case "section": c.section = string(r, 16); break;
                 case "category": c.category = string(r, 40); break;
                 case "hotkey": c.hotkey = string(r, 32); break;
+                case "labelColor": c.color=r.nextInt(); break;
                 case "pinned": c.pinned = r.nextBoolean(); break;
                 case "favorite": c.favorite = r.nextBoolean(); break;
                 case "loop": c.loop = r.nextBoolean(); break;
@@ -278,6 +316,7 @@ final class Board {
                     !c.name.trim().isEmpty() && c.name.length() <= 80 && c.count >= 0 &&
                     ("server".equals(c.section) || "custom".equals(c.section)) &&
                     (c.category.isEmpty() || categories.contains(c.category)), "Некорректная карточка звука");
+            require(c.color>=0&&c.color<SoundLibrary.colors.length,"Неверный цвет метки");
             require(c.volume >= 0 && c.volume <= 1 && c.speed >= .5f && c.speed <= 2 &&
                     (c.hotkey.isEmpty() || (KEY.matcher(c.hotkey).matches() && keys.add(c.hotkey))),
                     "Проверьте громкость, скорость и горячие клавиши");
@@ -287,6 +326,7 @@ final class Board {
             size += bytes(c);
             require(size <= MEDIA_LIMIT, "Недостаточно памяти для такой библиотеки");
         }
+        require(library.valid(ids),"Проверьте названия наборов и ссылки на звуки");
     }
 
     private void bundled(Context ctx, Clip c, String path) throws IOException {
@@ -432,6 +472,18 @@ final class Board {
         w.name("catalogRevision").value(9);
         w.name("local").value(-1).name("remote").value(-2).name("remoteVolume").value(.7);
         w.name("localVolume").value(Float.valueOf(master)).name("multi").value(multi).name("normalize").value(normalize);
+        if(dir!=null){
+            w.name("history").beginArray();
+            for(String id:library.history)w.value(id);
+            w.endArray();
+        }
+        w.name("soundSets").beginArray();
+        for(SoundLibrary.SoundSet set:library.sets){
+            w.beginObject().name("name").value(set.name).name("ids").beginArray();
+            for(String id:set.ids)w.value(id);
+            w.endArray().endObject();
+        }
+        w.endArray();
         w.name("categories").beginArray();
         for (String name : categories) w.value(name);
         w.endArray().name("clips").beginArray();
@@ -439,7 +491,7 @@ final class Board {
             w.beginObject().name("id").value(c.id).name("name").value(c.name);
             w.name("section").value(c.section).name("category").value(c.category);
             w.name("hotkey").value(c.hotkey).name("favorite").value(c.favorite);
-            w.name("pinned").value(c.pinned);
+            w.name("pinned").value(c.pinned).name("labelColor").value(c.color);
             w.name("loop").value(c.loop).name("count").value(c.count);
             w.name("volume").value(Float.valueOf(c.volume)).name("speed").value(Float.valueOf(c.speed));
             w.name("audio").value(c.mapped!=null&&dir!=null?c.asset:store(c.exportWav(), true, dir, live));

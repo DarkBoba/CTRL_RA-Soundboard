@@ -76,6 +76,13 @@ final class Pads {
             String mark=clip.pinned?"◆":clip.favorite?"★":"↻";
             badge(ctx,surface,mark,clip.pinned?0xff94e5cb:0xffffcf72,Gravity.START,d);
         }
+        if(clip.color!=0){
+            surface.setContentDescription(surface.getContentDescription()+" · "+SoundLibrary.colorNames[clip.color]+" метка");
+            View stripe=new View(ctx);
+            stripe.setBackground(background(SoundLibrary.colors[clip.color],Math.round(d*2)));
+            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(Math.round(d*3),Math.round(d*(dense?22:34)),Gravity.START|Gravity.CENTER_VERTICAL);
+            lp.setMarginStart(Math.round(d*2));surface.addView(stripe,lp);
+        }
         if(count>0)badge(ctx,surface,count==1?"■":"×"+count,FG,Gravity.END,d);
         return surface;
     }

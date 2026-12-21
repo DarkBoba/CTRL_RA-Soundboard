@@ -36,6 +36,28 @@ public final class Panel extends Activity {
     HorizontalScrollView strip;
     SharedPreferences ui;
     boolean expanded;
+    SoundLibrary.SoundSet activeSet;
+    CardOrder order;
+    View quickButton;
+
+    LibraryMenu menu(){return new LibraryMenu(this);}
+    List<Clip> displayedClips(){
+        ArrayList<Clip> clips=new ArrayList<>();
+        for(Object row:rows){
+            if(row instanceof Clip)clips.add((Clip)row);
+            else if(row instanceof Clip[])Collections.addAll(clips,(Clip[])row);
+        }
+        return clips;
+    }
+    void openSet(SoundLibrary.SoundSet set){
+        tab=0;category="";sorting=false;activeSet=set;
+        hideSearch();refresh(true);
+    }
+    void startOrdering(){
+        if(activeSet==null&&(tab==1||tab==4))navigate(0);
+        category="";hideSearch();sorting=true;order.reset();refresh(false);
+    }
+
 
     void chooseView(){
         new AlertDialog.Builder(this).setTitle("Вид библиотеки")
@@ -87,7 +109,7 @@ public final class Panel extends Activity {
     }
     void clipMenu(Clip clip){
         String[] actions={"Изменить звук",clip.pinned?"Открепить":"Закрепить вверху",
-            clip.favorite?"Убрать из избранного":"В избранное","Запустить ещё одну копию","Поделиться WAV"};
+            clip.favorite?"Убрать из избранного":"В избранное","Запустить ещё одну копию","Поделиться WAV","Мои наборы…","Цвет метки…"};
         new AlertDialog.Builder(this).setTitle(clip.name).setItems(actions,(dialog,i)->{
             switch(i){
                 case 0: edit(clip);break;
@@ -95,6 +117,8 @@ public final class Panel extends Activity {
                 case 2: clip.favorite=!clip.favorite;refresh(false);schedule();break;
                 case 3: studio.play(clip,true);break;
                 case 4: share(clip);break;
+                case 5: menu().membership(clip);break;
+                case 6: menu().color(clip);break;
             }
         }).show();
     }
@@ -305,6 +329,7 @@ public final class Panel extends Activity {
             case 7:c.drawCircle(9,7,2.5f,p);c.drawCircle(16,17,2.5f,p);c.drawLines(new float[]{3,7,6,7,12,7,21,7,3,17,13,17,19,17,21,17},p);break;
             case 9:c.drawRoundRect(2,3,22,20,3,3,p);p.setStyle(Paint.Style.FILL);c.drawRoundRect(10,10,19,17,1,1,p);break;
             case 10:c.drawLines(new float[]{3,6,21,6,6,12,18,12,9,18,15,18},p);break;
+            case 12:p.setStyle(Paint.Style.FILL);for(int x=5;x<=19;x+=7)c.drawCircle(x,12,2,p);break;
             case 11:for(int x=3;x<=17;x+=7)for(int y=3;y<=17;y+=7)c.drawRoundRect(x,y,x+4,y+4,1,1,p);break;
             case 8:path.moveTo(2,9);path.lineTo(6,9);path.lineTo(11,5);path.lineTo(11,19);path.lineTo(6,15);path.lineTo(2,15);path.close();c.drawPath(path,p);c.drawArc(8,7,17,17,-50,100,false,p);c.drawArc(4,3,21,21,-45,90,false,p);break;
             }
@@ -338,6 +363,7 @@ public final class Panel extends Activity {
         LinearLayout audio=box(false);pad(audio,6,0);
         viewButton=tool(audio,0,"Вид библиотеки",this::chooseView);
         filterButton=tool(audio,10,"Категории",this::toggleFilters);
+        quickButton=tool(audio,12,"Быстрые действия и наборы",()->menu().quick());
         volume=new SeekBar(this);volume.setMax(100);
         volume.setContentDescription("Общая громкость");volume.setProgressTintList(android.content.res.ColorStateList.valueOf(0xff939eff));
         add(audio,volume,0,40,1);
@@ -354,9 +380,10 @@ public final class Panel extends Activity {
         });
         strip=new HorizontalScrollView(this);strip.setHorizontalScrollBarEnabled(false);
         filters=box(false);pad(filters,10,3);strip.addView(filters);add(root,strip,MATCH,43,0);
-        orderDone=button("Готово",14,FG,ACC,()->{sorting=false;refresh(false);});
+        orderDone=button("Перетащите карточку   ·   Готово ✓",13,FG,ACC,()->{sorting=false;refresh(false);});
         add(root,orderDone,MATCH,44,0);
         list=new ListView(this);list.setDivider(null);list.setSelector(new ColorDrawable(Color.TRANSPARENT));list.setCacheColorHint(Color.TRANSPARENT);
+        order=new CardOrder(this,list);
         list.setItemsCanFocus(true);list.setClipToPadding(false);pad(list,8,2);
         list.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
             if(r-l!=or-ol&&columns!=columnCount())list.post(()->refresh(true));
@@ -365,12 +392,14 @@ public final class Panel extends Activity {
             public int getCount(){return rows.size();}
             public Object getItem(int i){return rows.get(i);}
             public long getItemId(int i){return i;}
-            public boolean isEnabled(int i){return !(rows.get(i) instanceof String);}
+            public boolean isEnabled(int i){return activeSet!=null||!(rows.get(i) instanceof String);}
             public View getView(int i,View unused,ViewGroup parent){
                 Object row=rows.get(i);
                 if(row instanceof Clip)return tile((Clip)row);
                 if(row instanceof Clip[])return gridRow((Clip[])row);
-                TextView text=label(row.toString(),13,SUB,true);pad(text,3,6);return text;
+                TextView text=label(row.toString()+(activeSet==null?"":"   ⋯"),13,activeSet==null?SUB:LITE,true);pad(text,3,6);
+                if(activeSet!=null)action(text,"Управление набором "+activeSet.name,()->menu().manage(activeSet));
+                return text;
             }
         };
         list.setAdapter(adapter);add(root,list,MATCH,0,1);
@@ -396,14 +425,18 @@ public final class Panel extends Activity {
         ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(query.getWindowToken(),0);
         query.setVisibility(View.GONE);if(query.length()>0)query.setText("");
     }
-    void navigate(int n){tab=n;category="";sorting=false;hideSearch();refresh(true);}
+    void navigate(int n){activeSet=null;tab=n;category="";sorting=false;hideSearch();refresh(true);}
     void chip(String title,boolean on,Runnable run){
         TextView t=button(title,13,on?FG:SUB,on?SEL:CARD,run);pad(t,14,2);
         add(filters,t,WRAP,37,0);add(filters,new Space(this),7,1,0);
     }
     void refresh(boolean top){
         if(board==null||list==null)return;
+        if(activeSet!=null&&!board.library.sets.contains(activeSet))activeSet=null;
+        if(!sorting)order.reset();
         columns=columnCount();
+        volText.setVisibility(getResources().getConfiguration().screenWidthDp<340?View.GONE:View.VISIBLE);
+        quickButton.setBackground(bg(activeSet==null?CARD:SEL,10));
         strip.setVisibility(expanded?View.VISIBLE:View.GONE);
         filterButton.setBackground(bg(expanded||!category.isEmpty()?SEL:CARD,10));
         filterButton.setContentDescription(category.isEmpty()?"Категории":"Категория · "+category);
@@ -411,11 +444,13 @@ public final class Panel extends Activity {
         icon.fig=mode==0?2:mode==1?0:11;icon.invalidate();
         viewButton.setContentDescription("Вид библиотеки · "+modes[mode]);
         filters.removeAllViews();
+        chip("Наборы…",activeSet!=null,()->menu().sets());
+        if(activeSet!=null)chip("Изменить набор",false,()->menu().manage(activeSet));
         chip("Все категории",category.isEmpty(),()->{category="";refresh(true);});
         for(String name:board.categories)chip(name,name.equals(category),()->{category=name;refresh(true);});
         chip("Категории ＋",false,this::categories);
         for(int i=0;i<nav.length;i++){
-            boolean on=tab==i;
+            boolean on=activeSet==null&&tab==i;
             nav[i].setBackground(bg(on?SEL:0,13));nav[i].setSelected(on);
             Glyph g=(Glyph)nav[i].getChildAt(0);g.ink=on?LITE:SUB;g.invalidate();
             ((TextView)nav[i].getChildAt(1)).setTextColor(on?LITE:SUB);
@@ -425,22 +460,25 @@ public final class Panel extends Activity {
         ArrayList<Clip> found=new ArrayList<>();
         for(Clip c:board.clips)if((category.isEmpty()||category.equals(c.category))&&c.name.toLowerCase(Locale.ROOT).contains(q))found.add(c);
         rows.clear();
-        if(tab==1||tab==4){
+        if(activeSet!=null){
+            ArrayList<Clip> subset=SoundLibrary.resolve(found,activeSet.ids);
+            String title="Набор · "+activeSet.name;
+            if(subset.isEmpty())rows.add(title+(activeSet.ids.isEmpty()?"  ·  Выбрать звуки":"  ·  Нет совпадений"));
+            else group(title,subset);
+        }else if(tab==1||tab==4){
             if(tab==1){
                 Pads.topSix(found);
             }else found.removeIf(c->!c.favorite);
             group(tab==1?"Часто используемые":"Избранное",found);
         }else{
-            if(!sorting){
-                ArrayList<Clip> pins=new ArrayList<>();
-                for(Clip c:found)if(c.pinned&&(tab==0||c.section.equals(groups[tab-2])))pins.add(c);
-                group("Закреплено",pins);
-                found.removeIf(c->c.pinned);
-            }
+            ArrayList<Clip> pins=new ArrayList<>();
+            for(Clip c:found)if(c.pinned&&(tab==0||c.section.equals(groups[tab-2])))pins.add(c);
+            group("Закреплено",pins);
+            found.removeIf(c->c.pinned);
             for(int n=0;n<groups.length;n++)if(tab==0||tab==n+2){
-            ArrayList<Clip> subset=new ArrayList<>();
-            for(Clip c:found)if(c.section.equals(groups[n]))subset.add(c);
-            group(labels[n],subset);
+                ArrayList<Clip> subset=new ArrayList<>();
+                for(Clip c:found)if(c.section.equals(groups[n]))subset.add(c);
+                group(labels[n],subset);
             }
         }
         if(rows.isEmpty())rows.add(tab==3?"Добавьте звук кнопкой ＋":tab==4?"Добавьте звуки звёздочкой":"Нет подходящих звуков");
@@ -471,7 +509,7 @@ public final class Panel extends Activity {
     }
     int columnCount(){
         int width=list.getWidth()>0?Math.round(list.getWidth()/density):getResources().getConfiguration().screenWidthDp;
-        return sorting?1:Pads.columns(mode,width);
+        return Pads.columns(mode,width);
     }
     View gridRow(Clip[] cells){
         LinearLayout row=box(false);
@@ -480,6 +518,7 @@ public final class Panel extends Activity {
             if(i<cells.length){
                 Clip c=cells[i];
                 view=studio.pads.pad(this,c,mixer.copies(c),mode==2,()->studio.play(c,false),()->clipMenu(c));
+                if(sorting)order.bind(view,c);
             }else view=new Space(this);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,WRAP,1);
             int m=dp(mode==2?2:3);lp.setMargins(m,m,m,m);row.addView(view,lp);
@@ -491,6 +530,10 @@ public final class Panel extends Activity {
         FrameLayout wrap=new FrameLayout(this);wrap.setPadding(0,0,0,dp(4));
         LinearLayout row=box(false);row.setBackground(bg(count>0?SEL:CARD,15));row.setMinimumHeight(dp(50));pad(row,3,1);
         LinearLayout main=box(false);pad(main,6,3);
+        if(c.color!=0){
+            View stripe=new View(this);stripe.setBackground(bg(SoundLibrary.colors[c.color],2));
+            add(main,stripe,3,30,0);add(main,new Space(this),4,1,0);
+        }
         ImageView img=new ImageView(this);img.setBackground(bg(0xff20222a,10));img.setClipToOutline(true);
         Bitmap b=studio.pads.image(c.image);if(b!=null)img.setImageBitmap(b);else img.setImageResource(android.R.drawable.ic_media_play);
         add(main,img,34,34,0);
@@ -501,10 +544,11 @@ public final class Panel extends Activity {
         if(count>0)extra="■  Стоп  "+extra;
         if(!extra.isEmpty())add(text,label(extra,11,LITE,false),MATCH,WRAP,0);
         add(main,text,0,WRAP,1);
-        action(main,(count==0?"Проиграть ":"Остановить ")+c.name,()->studio.play(c,false));
+        action(main,(count==0?"Проиграть ":"Остановить ")+c.name+(c.color==0?"":" · "+SoundLibrary.colorNames[c.color]+" метка"),()->studio.play(c,false));
         main.setOnLongClickListener(v->{clipMenu(c);return true;});
         add(row,main,0,MATCH,1);main.setMinimumHeight(dp(48));
         if(sorting){
+            order.bind(main,c);
             add(row,button("↑",21,LITE,EDGE,()->shift(c,-1)),46,44,0);add(row,new Space(this),6,1,0);
             add(row,button("↓",21,LITE,EDGE,()->shift(c,1)),46,44,0);
         }else{
@@ -517,11 +561,9 @@ public final class Panel extends Activity {
         wrap.addView(row,new FrameLayout.LayoutParams(MATCH,WRAP));return wrap;
     }
     void shift(Clip c,int dir){
-        int i=board.clips.indexOf(c);
-        for(int j=i+dir;j>=0&&j<board.clips.size();j+=dir){
-            Clip other=board.clips.get(j);
-            if(other.section.equals(c.section)&&rows.contains(other)){Collections.swap(board.clips,i,j);refresh(false);schedule();return;}
-        }
+        List<Clip> shown=displayedClips();
+        int i=shown.indexOf(c),j=i+dir;
+        if(i>=0&&j>=0&&j<shown.size())order.drop(c,shown.get(j));
     }
     void schedule(){
         studio.schedule();
@@ -543,7 +585,8 @@ public final class Panel extends Activity {
         if(query==null){finish();return;}
         if(query.getVisibility()==View.VISIBLE) hideSearch();
         else if(expanded)toggleFilters();
-        else if(sorting||!category.isEmpty()||tab!=0)navigate(0);
+        else if(sorting){sorting=false;refresh(false);}
+        else if(activeSet!=null||!category.isEmpty()||tab!=0)navigate(0);
         else{if(!studio.keepPlaying())mixer.stopAll();moveTaskToBack(true);}
     }
     @Override public void onBackPressed(){back();}
@@ -602,7 +645,7 @@ public final class Panel extends Activity {
         });
     }
     void deleteClip(Clip old){
-        mixer.stop(old);board.clips.remove(old);counts.remove(old);refresh(false);schedule();
+        mixer.stop(old);board.clips.remove(old);board.library.remove(old);counts.remove(old);refresh(false);schedule();
     }
     boolean commit(Clip orig,Clip edited){
         int index=board.clips.indexOf(orig);
@@ -613,7 +656,9 @@ public final class Panel extends Activity {
         try{test.validate();}catch(IOException e){info(e.getMessage());return false;}
         if(orig==null)board.clips.add(edited);
         else{mixer.stop(orig);counts.remove(orig);board.clips.set(index,edited);}
-        if(orig!=null&&orig.section.equals(edited.section)&&orig.category.equals(edited.category))refresh(false);
+        if(activeSet!=null){
+            activeSet.include(edited,true);refresh(false);
+        }else if(orig!=null&&orig.section.equals(edited.section)&&orig.category.equals(edited.category))refresh(false);
         else navigate(edited.section.equals("custom")?3:2);
         schedule();return true;
     }
@@ -623,8 +668,8 @@ public final class Panel extends Activity {
             "Наложение звуков  ·  "+(board.multi?"вкл":"выкл"),
             "Выравнивание громкости  ·  "+(board.normalize?"вкл":"выкл"),
             "Изменить порядок звуков","Управление категориями","Сохранить копию JSON","Загрузить копию JSON",
-            "Сервер CTRL_RA","Telegram  ·  @ctrl_ra"};
-        new AlertDialog.Builder(this).setTitle(studio.appName+" · 0.12.1").setItems(options,(d,n)->{
+            "Сервер CTRL_RA","Telegram  ·  @ctrl_ra","Мои наборы","История запусков"};
+        new AlertDialog.Builder(this).setTitle(studio.appName+" · 0.14.0").setItems(options,(d,n)->{
             switch(n){
                 case 0:controls();break;
                 case 1:floatingSettings();break;
@@ -633,12 +678,14 @@ public final class Panel extends Activity {
                     info(board.multi?"Звуки можно накладывать":"Один звук за раз");break;
                 case 4:board.normalize=!board.normalize;levels();schedule();
                     info(board.normalize?"Выравнивание включено":"Выравнивание выключено");break;
-                case 5:navigate(0);sorting=true;refresh(true);break;
+                case 5:startOrdering();break;
                 case 6:categories();break;
                 case 7:choose(EXPORT,"application/json");break;
                 case 8:choose(IMPORT,"*/*");break;
                 case 9:openLink(DISCORD);break;
                 case 10:openLink(TELEGRAM);break;
+                case 11:menu().sets();break;
+                case 12:menu().history();break;
             }
         }).show();
     }
