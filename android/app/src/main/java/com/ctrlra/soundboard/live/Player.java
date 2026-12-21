@@ -41,7 +41,7 @@ public final class Player extends Service {
         Intent open=new Intent(this,Panel.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
         int icon=getResources().getIdentifier("wave","drawable",getPackageName());
         return new Notification.Builder(this,CHANNEL).setSmallIcon(icon)
-            .setContentTitle("CTRL_RA Soundboard").setContentText(status)
+            .setContentTitle(app.appName).setContentText(status)
             .setOnlyAlertOnce(true).setShowWhen(false).setOngoing(true)
             .setContentIntent(PendingIntent.getActivity(this,0,open,PendingIntent.FLAG_IMMUTABLE))
             .addAction(new Notification.Action.Builder(null,"Стоп все",command("stop")).build())

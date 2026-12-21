@@ -141,7 +141,7 @@ public final class Panel extends Activity {
             return;
         }
         new AlertDialog.Builder(this).setTitle("Панель поверх окон")
-            .setMessage("Разрешите CTRL_RA Live показывать кнопки поверх других приложений. Вернитесь сюда и откройте Discord. Панель будет видна и в других окнах до нажатия ×.\n\nЗажмите заголовок для перемещения. Нажмите на него, чтобы свернуть панель.")
+            .setMessage("Разрешите "+studio.appName+" показывать кнопки поверх других приложений. Вернитесь сюда и откройте Discord. Панель будет видна и в других окнах до нажатия ×.\n\nЗажмите заголовок для перемещения. Нажмите на него, чтобы свернуть панель.")
             .setNegativeButton("Отмена",null).setPositiveButton("Открыть настройки",(dialog,n)->{
                 waitingOverlay=true;
                 try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}
@@ -264,7 +264,7 @@ public final class Panel extends Activity {
         }
         root=box(true);screen.addView(root,new FrameLayout.LayoutParams(MATCH,MATCH));
         setContentView(screen);
-        TextView wait=label("CTRL_RA Soundboard   •   Открываем звуки…",17,LITE,true);wait.setGravity(Gravity.CENTER);
+        TextView wait=label(studio.appName+"   •   Открываем звуки…",17,LITE,true);wait.setGravity(Gravity.CENTER);
         add(root,wait,MATCH,MATCH,0);
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
         importer=new Importer(this);
@@ -321,8 +321,8 @@ public final class Panel extends Activity {
         root.removeAllViews();LinearLayout bar=box(false);pad(bar,10,4);
         ImageView logo=new ImageView(this);logo.setImageResource(getResources().getIdentifier("ctrlra","drawable",getPackageName()));
         action(logo,"Открыть сервер в Discord",()->openLink(DISCORD));add(bar,logo,30,30,0);
-        TextView title=label("CTRL_RA",16,FG,true);title.setMaxLines(2);title.setAutoSizeTextTypeUniformWithConfiguration(9,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);pad(title,8,0);
-        action(title,"Открыть сервер CTRL_RA",()->openLink(DISCORD));add(bar,title,0,40,1);
+        TextView title=label(studio.appName,16,FG,true);title.setMaxLines(2);title.setAutoSizeTextTypeUniformWithConfiguration(9,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);pad(title,8,0);
+        action(title,studio.appName+" · Открыть сервер CTRL_RA",()->openLink(DISCORD));add(bar,title,0,40,1);
         tool(bar,5,"Поиск",this::search);
         floatButton=tool(bar,9,"Поверх окон",this::floating);
         tool(bar,7,"Настройки и библиотека",this::settings);
@@ -593,7 +593,7 @@ public final class Panel extends Activity {
                 String name=c.name.replaceAll("[^\\p{L}\\p{N} _.-]","_");
                 Uri u=new Uri.Builder().scheme("content").authority(ShareProvider.AUTH).appendPath(key).appendPath(name+".wav").build();
                 Intent send=new Intent(Intent.ACTION_SEND).setType("audio/wav").putExtra(Intent.EXTRA_STREAM,u);
-                send.setClipData(ClipData.newRawUri("CTRL_RA Soundboard",u));send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                send.setClipData(ClipData.newRawUri(studio.appName,u));send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 runOnUiThread(()->{
                     if(!isDestroyed())try{startActivity(Intent.createChooser(send,"Поделиться WAV"));}
                     catch(Exception ex){info("Не найдено приложение для отправки");}
@@ -624,7 +624,7 @@ public final class Panel extends Activity {
             "Выравнивание громкости  ·  "+(board.normalize?"вкл":"выкл"),
             "Изменить порядок звуков","Управление категориями","Сохранить копию JSON","Загрузить копию JSON",
             "Сервер CTRL_RA","Telegram  ·  @ctrl_ra"};
-        new AlertDialog.Builder(this).setTitle("CTRL_RA Live   ·   0.12.0").setItems(options,(d,n)->{
+        new AlertDialog.Builder(this).setTitle(studio.appName+" · 0.12.1").setItems(options,(d,n)->{
             switch(n){
                 case 0:controls();break;
                 case 1:floatingSettings();break;

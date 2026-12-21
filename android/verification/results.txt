@@ -1,4 +1,13 @@
-CTRL_RA Live 0.12.0 • Android 10 (API 29, x86)
+CTRL_RA Soundboard 0.12.1
+PASS Android label, package, versionCode 1201
+PASS APK v3 signature, unchanged certificate and permissions
+PASS ZIP integrity, zipalign, 131 unchanged assets
+PASS JVM stereo, loop, gain, layering, end of clip
+
+APK SHA-256
+5ee53cf36c299d7a339b0d95f6b4442a8096ab4bbc01a127a3a6e8e5197010df
+
+Previous instrumentation run • 0.12.0 • Android 10 (API 29, x86)
 
 PASS board
 PASS library ready

@@ -47,7 +47,7 @@ final class Floating {
         location=app.getSharedPreferences("floating",0);
         pos=new WindowManager.LayoutParams(0,0,type,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 |WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
-        pos.setTitle("CTRL_RA Live");
+        pos.setTitle(app.appName);
         pos.gravity=Gravity.TOP|Gravity.LEFT;
         pos.x=location.getInt("x",dp(12));pos.y=location.getInt("y",dp(90));
         width=location.getInt("width",dp(282));height=location.getInt("height",dp(348));
@@ -167,12 +167,14 @@ final class Floating {
         surface.setStroke(dp(1),0xff616587);window.setBackground(surface);
         if(small){
             header=key("♫",0,this::toggle);header.setTextSize(20);drag(header,false);
-            header.setContentDescription("Развернуть или переместить CTRL_RA");
+            header.setContentDescription("Развернуть или переместить "+app.appName);
             put(window,header,MATCH,MATCH,0);refresh();return;
         }
         LinearLayout title=box(false);
         header=key("",0,this::toggle);header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setTextColor(LITE);drag(header,false);header.setContentDescription("Перетащить или свернуть панель");
+        header.setSingleLine(false);header.setMaxLines(2);
+        header.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        header.setTextColor(LITE);drag(header,false);header.setContentDescription(app.appName+" · Перетащить или свернуть панель");
         put(title,header,0,38,1);
         lockButton=new ImageView(ctx);
         lockButton.setImageResource(android.R.drawable.ic_lock_lock);
@@ -253,8 +255,7 @@ final class Floating {
         lockButton.setColorFilter(locked?0xffffffff:SUB);
         lockButton.setBackground(shape(locked?ACC:0,10));
         lockButton.setContentDescription(locked?"Разблокировать панель":"Зафиксировать панель");
-        header.setText("⠿  CTRL_RA  "+Math.round(app.board.master*100)+"%");
-        header.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        header.setText("⠿  "+app.appName+"  "+Math.round(app.board.master*100)+"%");
         stop.setText(count>0?"■  Стоп · "+count:"■  Стоп");
         stop.setAlpha(count==0?.58f:1f);
         for(int i=0;i<tabs.length;i++)tabs[i].setBackground(shape(i==tab?ACC:0,10));

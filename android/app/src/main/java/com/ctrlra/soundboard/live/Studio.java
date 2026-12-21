@@ -12,6 +12,7 @@ import java.util.ArrayList;
 public final class Studio extends Application {
     final Handler ui=new Handler(Looper.getMainLooper());
     final ExecutorService io=Executors.newSingleThreadExecutor();
+    String appName;
     Board board;
     final Pads pads=new Pads();
     Mixer mixer;
@@ -24,6 +25,7 @@ public final class Studio extends Application {
     private final Runnable saveLater=this::save;
     @Override public void onCreate(){
         super.onCreate();
+        appName=getApplicationInfo().loadLabel(getPackageManager()).toString();
         prefs=getSharedPreferences("audio",MODE_PRIVATE);
         background=prefs.getBoolean("background",false);
         audio=getSystemService(AudioManager.class);

@@ -1,12 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.ctrlra.soundboard.live" android:versionCode="1200" android:versionName="0.12.0">
+    package="com.ctrlra.soundboard.live" android:versionCode="1201" android:versionName="0.12.1">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application android:name=".Studio" android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:allowAudioPlaybackCapture="true"
-        android:label="CTRL_RA Live" android:largeHeap="true" android:icon="@drawable/ctrlra" android:roundIcon="@drawable/ctrlra"
+        android:label="CTRL_RA Soundboard" android:largeHeap="true" android:icon="@drawable/ctrlra" android:roundIcon="@drawable/ctrlra"
         android:theme="@style/PanelTheme" android:usesCleartextTraffic="false" android:supportsRtl="true">
         <service android:name=".Player" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <activity android:name=".Panel" android:exported="true" android:windowSoftInputMode="adjustResize"
