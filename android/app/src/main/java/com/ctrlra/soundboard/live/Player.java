@@ -102,7 +102,7 @@ public final class Player extends Service {
     }
     @Override public void onConfigurationChanged(Configuration c){
         super.onConfigurationChanged(c);
-        if(floating!=null)floating.resize();
+        if(floating!=null)floating.configurationChanged();
     }
     @Override public void onTaskRemoved(Intent intent){end();}
     @Override public void onDestroy(){

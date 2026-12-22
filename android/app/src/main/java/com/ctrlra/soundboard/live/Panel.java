@@ -40,6 +40,21 @@ public final class Panel extends Activity {
     CardOrder order;
     View quickButton;
 
+    TouchControls touch;
+    ControlsMenu shortcuts(){return new ControlsMenu(this);}
+    boolean blocked(){
+        if(!studio.editLocked())return false;
+        info("Включена защита · Настройки → Жесты и управление");return true;
+    }
+    void swipe(int delta){
+        if(sorting)return;
+        touch.reset();
+        int n=tabs.length;
+        int current=activeSet==null?tab:n+board.library.sets.indexOf(activeSet);
+        int target=TouchControls.next(studio.gestures.getInt("swipe",0),n,board.library.sets.size(),current,delta);
+        if(target==current)return;
+        if(target<n)navigate(target);else openSet(board.library.sets.get(target-n));
+    }
     LibraryMenu menu(){return new LibraryMenu(this);}
     List<Clip> displayedClips(){
         ArrayList<Clip> clips=new ArrayList<>();
@@ -54,6 +69,7 @@ public final class Panel extends Activity {
         hideSearch();refresh(true);
     }
     void startOrdering(){
+        if(blocked())return;
         if(activeSet==null&&(tab==1||tab==4))navigate(0);
         category="";hideSearch();sorting=true;order.reset();refresh(false);
     }
@@ -89,6 +105,7 @@ public final class Panel extends Activity {
             public void onStartTrackingTouch(SeekBar s){}
             public void onStopTrackingTouch(SeekBar s){}
         });
+        shortcuts().overlay(form);
         String[] keys={"snap","auto","locked"};
         String[] captions={"Прилипать к краям","Сворачивать после запуска звука","Зафиксировать размер и положение"};
         for(int i=0;i<keys.length;i++){
@@ -98,7 +115,7 @@ public final class Panel extends Activity {
             field.setOnCheckedChangeListener((v,on)->{prefs.edit().putBoolean(key,on).apply();studio.updateControls();});
             add(form,field,MATCH,WRAP,0);
         }
-        TextView hint=label("Перетащите заголовок, чтобы переместить окно. Потяните за нижний правый угол для изменения размера. Удерживайте звук, чтобы закрепить его.",13,SUB,false);
+        TextView hint=label("Перетащите заголовок, чтобы переместить окно. Потяните за нижний правый угол для изменения размера. Действие удержания меняется в разделе «Жесты и управление».",13,SUB,false);
         pad(hint,0,8);add(form,hint,MATCH,WRAP,0);
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
         new AlertDialog.Builder(this).setTitle("Плавающая панель").setView(scroll)
@@ -108,17 +125,25 @@ public final class Panel extends Activity {
             }).setPositiveButton("Готово",null).show();
     }
     void clipMenu(Clip clip){
+        if(studio.editLocked()){
+            new AlertDialog.Builder(this).setTitle(clip.name)
+                .setItems(new String[]{"Запустить ещё одну копию","Поделиться WAV","Жесты и управление"},(d,i)->{
+                    if(i==0){TouchControls.feedback(studio,root);studio.play(clip,true);}else if(i==1)share(clip);else shortcuts().gestures();
+                }).show();
+            return;
+        }
         String[] actions={"Изменить звук",clip.pinned?"Открепить":"Закрепить вверху",
-            clip.favorite?"Убрать из избранного":"В избранное","Запустить ещё одну копию","Поделиться WAV","Мои наборы…","Цвет метки…"};
+            clip.favorite?"Убрать из избранного":"В избранное","Запустить ещё одну копию","Поделиться WAV","Мои наборы…","Цвет метки…","В быстрый слот…"};
         new AlertDialog.Builder(this).setTitle(clip.name).setItems(actions,(dialog,i)->{
             switch(i){
                 case 0: edit(clip);break;
                 case 1: studio.pin(clip);break;
                 case 2: clip.favorite=!clip.favorite;refresh(false);schedule();break;
-                case 3: studio.play(clip,true);break;
+                case 3: TouchControls.feedback(studio,root);studio.play(clip,true);break;
                 case 4: share(clip);break;
                 case 5: menu().membership(clip);break;
                 case 6: menu().color(clip);break;
+                case 7: shortcuts().slots(clip);break;
             }
         }).show();
     }
@@ -165,7 +190,7 @@ public final class Panel extends Activity {
             return;
         }
         new AlertDialog.Builder(this).setTitle("Панель поверх окон")
-            .setMessage("Разрешите "+studio.appName+" показывать кнопки поверх других приложений. Вернитесь сюда и откройте Discord. Панель будет видна и в других окнах до нажатия ×.\n\nЗажмите заголовок для перемещения. Нажмите на него, чтобы свернуть панель.")
+            .setMessage("Разрешите "+studio.appName+" показывать кнопки поверх других приложений. Вернитесь сюда и откройте Discord. Чтобы скрыть панель, снова нажмите кнопку окна в приложении.\n\nВыбрать стандартный, мини- или радиальный режим можно в настройках плавающей панели.")
             .setNegativeButton("Отмена",null).setPositiveButton("Открыть настройки",(dialog,n)->{
                 waitingOverlay=true;
                 try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));}
@@ -185,6 +210,7 @@ public final class Panel extends Activity {
         }
         if(studio.overlay&&!android.provider.Settings.canDrawOverlays(this))studio.setOverlay(false);
         if(studio.board!=null&&board!=null&&board!=studio.board)ready();
+        if(scheduleBackgroundRedraw&&board!=null){scheduleBackgroundRedraw=false;refresh(false);}
         liveStatus();
     }
     void outputs(){
@@ -275,7 +301,7 @@ public final class Panel extends Activity {
         super.onCreate(b);
         ui=getPreferences(0);
         mode=ui.getInt("mode",1);expanded=ui.getBoolean("categories",false);
-        studio=(Studio)getApplication();studio.panel=this;io=studio.io;
+        studio=(Studio)getApplication();studio.panel=this;io=studio.io;touch=new TouchControls(studio);
         density=getResources().getDisplayMetrics().density;
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         FrameLayout screen=new FrameLayout(this);screen.setBackgroundColor(BG);
@@ -368,7 +394,7 @@ public final class Panel extends Activity {
         volume.setContentDescription("Общая громкость");volume.setProgressTintList(android.content.res.ColorStateList.valueOf(0xff939eff));
         add(audio,volume,0,40,1);
         volText=label("",13,FG,false);add(audio,volText,40,40,0);
-        stop=button("■ Стоп",13,FG,RED,mixer::stopAll);stop.setContentDescription("Стоп все");add(audio,stop,68,36,0);
+        stop=button("■ Стоп",13,FG,RED,()->{touch.reset();TouchControls.feedback(studio,stop);mixer.stopAll();});stop.setContentDescription("Стоп все");add(audio,stop,68,36,0);
         audio.setPadding(dp(6),0,dp(10),dp(2));add(root,audio,MATCH,42,0);
         volume.setProgress(Math.round(board.master*100));volText.setText(volume.getProgress()+"%");
         volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
@@ -382,7 +408,16 @@ public final class Panel extends Activity {
         filters=box(false);pad(filters,10,3);strip.addView(filters);add(root,strip,MATCH,43,0);
         orderDone=button("Перетащите карточку   ·   Готово ✓",13,FG,ACC,()->{sorting=false;refresh(false);});
         add(root,orderDone,MATCH,44,0);
-        list=new ListView(this);list.setDivider(null);list.setSelector(new ColorDrawable(Color.TRANSPARENT));list.setCacheColorHint(Color.TRANSPARENT);
+        list=new ListView(this){
+            final TouchControls.Swipe detector=new TouchControls.Swipe();
+            @Override public boolean dispatchTouchEvent(MotionEvent event){
+                if(!sorting&&studio.gestures.getInt("swipe",0)!=3&&detector.take(this,event,Panel.this::swipe,()->{
+                    MotionEvent cancel=MotionEvent.obtain(event);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);super.dispatchTouchEvent(cancel);cancel.recycle();
+                }))return true;
+                return super.dispatchTouchEvent(event);
+            }
+        };list.setDivider(null);list.setSelector(new ColorDrawable(Color.TRANSPARENT));list.setCacheColorHint(Color.TRANSPARENT);
         order=new CardOrder(this,list);
         list.setItemsCanFocus(true);list.setClipToPadding(false);pad(list,8,2);
         list.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
@@ -410,7 +445,11 @@ public final class Panel extends Activity {
             int idx=i;LinearLayout cell=box(true);cell.setGravity(Gravity.CENTER);
             Glyph g=new Glyph(i);add(cell,g,19,19,0);
             TextView t=label(i==2?"Сервер":tabs[i],10,SUB,true);t.setMaxLines(i==2?2:1);t.setGravity(Gravity.CENTER);t.setAutoSizeTextTypeUniformWithConfiguration(8,11,1,android.util.TypedValue.COMPLEX_UNIT_SP);add(cell,t,MATCH,19,0);
-            action(cell,tabs[i],()->navigate(idx));nav[i]=cell;add(bot,cell,0,44,i==4?1.25f:1f);
+            action(cell,tabs[i],()->navigate(idx));if(i==1){
+                cell.setOnLongClickListener(v->{shortcuts().quick();return true;});
+                cell.setContentDescription("Частые · удерживайте для быстрых слотов");
+            }
+            nav[i]=cell;add(bot,cell,0,44,i==4?1.25f:1f);
         }
         add(root,bot,MATCH,WRAP,0);
         refresh(true);
@@ -425,7 +464,7 @@ public final class Panel extends Activity {
         ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(query.getWindowToken(),0);
         query.setVisibility(View.GONE);if(query.length()>0)query.setText("");
     }
-    void navigate(int n){activeSet=null;tab=n;category="";sorting=false;hideSearch();refresh(true);}
+    void navigate(int n){touch.reset();activeSet=null;tab=n;category="";sorting=false;hideSearch();refresh(true);}
     void chip(String title,boolean on,Runnable run){
         TextView t=button(title,13,on?FG:SUB,on?SEL:CARD,run);pad(t,14,2);
         add(filters,t,WRAP,37,0);add(filters,new Space(this),7,1,0);
@@ -445,10 +484,10 @@ public final class Panel extends Activity {
         viewButton.setContentDescription("Вид библиотеки · "+modes[mode]);
         filters.removeAllViews();
         chip("Наборы…",activeSet!=null,()->menu().sets());
-        if(activeSet!=null)chip("Изменить набор",false,()->menu().manage(activeSet));
+        if(activeSet!=null&&!studio.editLocked())chip("Изменить набор",false,()->menu().manage(activeSet));
         chip("Все категории",category.isEmpty(),()->{category="";refresh(true);});
         for(String name:board.categories)chip(name,name.equals(category),()->{category=name;refresh(true);});
-        chip("Категории ＋",false,this::categories);
+        if(!studio.editLocked())chip("Категории ＋",false,this::categories);
         for(int i=0;i<nav.length;i++){
             boolean on=activeSet==null&&tab==i;
             nav[i].setBackground(bg(on?SEL:0,13));nav[i].setSelected(on);
@@ -500,8 +539,10 @@ public final class Panel extends Activity {
             summary.setText(desc.toString());
         }
     }
+    boolean scheduleBackgroundRedraw;
     void mixChanged(){
         if(isDestroyed()||mixer==null||board==null||adapter==null)return;
+        if(!visible){scheduleBackgroundRedraw=true;return;}
         if(tab==1&&mixer.total()==0)refresh(false);
         else{adapter.notifyDataSetChanged();now();}
         boolean diff=false;for(Clip c:board.clips){Integer prev=counts.put(c,c.count);if(prev==null||prev!=c.count)diff=true;}
@@ -517,7 +558,7 @@ public final class Panel extends Activity {
             View view;
             if(i<cells.length){
                 Clip c=cells[i];
-                view=studio.pads.pad(this,c,mixer.copies(c),mode==2,()->studio.play(c,false),()->clipMenu(c));
+                view=studio.pads.pad(this,c,mixer.copies(c),mode==2,()->touch.tap(list,c,false,null),()->touch.tap(list,c,true,()->clipMenu(c)));
                 if(sorting)order.bind(view,c);
             }else view=new Space(this);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,WRAP,1);
@@ -544,21 +585,23 @@ public final class Panel extends Activity {
         if(count>0)extra="■  Стоп  "+extra;
         if(!extra.isEmpty())add(text,label(extra,11,LITE,false),MATCH,WRAP,0);
         add(main,text,0,WRAP,1);
-        action(main,(count==0?"Проиграть ":"Остановить ")+c.name+(c.color==0?"":" · "+SoundLibrary.colorNames[c.color]+" метка"),()->studio.play(c,false));
-        main.setOnLongClickListener(v->{clipMenu(c);return true;});
+        action(main,(count==0?"Проиграть ":"Остановить ")+c.name+(c.color==0?"":" · "+SoundLibrary.colorNames[c.color]+" метка"),()->touch.tap(main,c,false,null));
+        main.setOnLongClickListener(v->{touch.tap(v,c,true,()->clipMenu(c));return true;});
         add(row,main,0,MATCH,1);main.setMinimumHeight(dp(48));
         if(sorting){
             order.bind(main,c);
             add(row,button("↑",21,LITE,EDGE,()->shift(c,-1)),46,44,0);add(row,new Space(this),6,1,0);
             add(row,button("↓",21,LITE,EDGE,()->shift(c,1)),46,44,0);
         }else{
-            TextView more=button(count>0?"▶ ×"+count:"▶",count>0?12:16,FG,count>0?ACC:0xff41455c,()->studio.play(c,true));
+            TextView more=button(count>0?"▶ ×"+count:"▶",count>0?12:16,FG,count>0?ACC:0xff41455c,()->{TouchControls.feedback(studio,main);studio.play(c,true);});
             more.setContentDescription("Запустить ещё раз "+c.name+" · "+count);
             add(row,more,54,44,0);
-            TextView star=button(c.favorite?"★":"☆",22,c.favorite?0xffffca65:SUB,0,()->{c.favorite=!c.favorite;refresh(false);schedule();});
+            TextView star=button(c.favorite?"★":"☆",22,c.favorite?0xffffca65:SUB,0,()->{if(blocked())return;c.favorite=!c.favorite;refresh(false);schedule();});
             star.setContentDescription("Избранное · "+c.name);add(row,star,40,44,0);
         }
-        wrap.addView(row,new FrameLayout.LayoutParams(MATCH,WRAP));return wrap;
+        wrap.addView(row,new FrameLayout.LayoutParams(MATCH,WRAP));
+        if(count>0)studio.pads.progress(wrap,c,4);
+        return wrap;
     }
     void shift(Clip c,int dir){
         List<Clip> shown=displayedClips();
@@ -610,7 +653,7 @@ public final class Panel extends Activity {
         }
         return super.onKeyDown(code,e);
     }
-    void edit(Clip c){new Editor(this,c,board.categories,category).show();}
+    void edit(Clip c){if(blocked())return;new Editor(this,c,board.categories,category).show();}
     void pickAudio(Consumer<Uri> cb){pick("audio/*",cb);}
     void pickImage(Consumer<Uri> cb){pick("image/*",cb);}
     void pick(String mime,Consumer<Uri> cb){
@@ -645,9 +688,11 @@ public final class Panel extends Activity {
         });
     }
     void deleteClip(Clip old){
+        if(blocked())return;
         mixer.stop(old);board.clips.remove(old);board.library.remove(old);counts.remove(old);refresh(false);schedule();
     }
     boolean commit(Clip orig,Clip edited){
+        if(blocked())return false;
         int index=board.clips.indexOf(orig);
         if(orig!=null&&index<0){info("Запись уже удалена");return false;}
         if(orig!=null)edited.count=orig.count;
@@ -664,28 +709,31 @@ public final class Panel extends Activity {
     }
     void settings(){
         String[] options={
-            "Звук и фон", "Плавающая панель", "Вид библиотеки · "+modes[mode],
+            "Звук и фон", "Плавающая панель", "Жесты и управление", "Настроить быстрые слоты",
+            "Вид библиотеки · "+modes[mode],
             "Наложение звуков  ·  "+(board.multi?"вкл":"выкл"),
             "Выравнивание громкости  ·  "+(board.normalize?"вкл":"выкл"),
             "Изменить порядок звуков","Управление категориями","Сохранить копию JSON","Загрузить копию JSON",
             "Сервер CTRL_RA","Telegram  ·  @ctrl_ra","Мои наборы","История запусков"};
-        new AlertDialog.Builder(this).setTitle(studio.appName+" · 0.14.0").setItems(options,(d,n)->{
+        new AlertDialog.Builder(this).setTitle(studio.appName+" · 0.16.0").setItems(options,(d,n)->{
             switch(n){
                 case 0:controls();break;
                 case 1:floatingSettings();break;
-                case 2:chooseView();break;
-                case 3:board.multi=!board.multi;if(!board.multi)mixer.stopAll();levels();schedule();
+                case 2:shortcuts().gestures();break;
+                case 3:shortcuts().slots(null);break;
+                case 4:chooseView();break;
+                case 5:board.multi=!board.multi;if(!board.multi)mixer.stopAll();levels();schedule();
                     info(board.multi?"Звуки можно накладывать":"Один звук за раз");break;
-                case 4:board.normalize=!board.normalize;levels();schedule();
+                case 6:board.normalize=!board.normalize;levels();schedule();
                     info(board.normalize?"Выравнивание включено":"Выравнивание выключено");break;
-                case 5:startOrdering();break;
-                case 6:categories();break;
-                case 7:choose(EXPORT,"application/json");break;
-                case 8:choose(IMPORT,"*/*");break;
-                case 9:openLink(DISCORD);break;
-                case 10:openLink(TELEGRAM);break;
-                case 11:menu().sets();break;
-                case 12:menu().history();break;
+                case 7:startOrdering();break;
+                case 8:if(!blocked())categories();break;
+                case 9:choose(EXPORT,"application/json");break;
+                case 10:if(!blocked())choose(IMPORT,"*/*");break;
+                case 11:openLink(DISCORD);break;
+                case 12:openLink(TELEGRAM);break;
+                case 13:menu().sets();break;
+                case 14:menu().history();break;
             }
         }).show();
     }

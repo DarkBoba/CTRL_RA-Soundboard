@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.ctrlra.soundboard.live" android:versionCode="1400" android:versionName="0.14.0">
+    package="com.ctrlra.soundboard.live" android:versionCode="1600" android:versionName="0.16.0">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

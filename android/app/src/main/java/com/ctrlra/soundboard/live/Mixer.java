@@ -13,7 +13,7 @@ import java.util.Arrays;
 import java.util.WeakHashMap;
 import java.util.function.Consumer;
 
-/** Main-thread controls. Only the audio thread touches AudioTrack or playback cursors. */
+/** Main-thread controls. The audio thread owns AudioTrack. Cursor snapshots are taken under the mixer lock. */
 final class Mixer {
     private static final int RATE = 44100, BLOCK = 256, HEADER = 44, MAX_COPIES = 16;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -145,6 +145,17 @@ final class Mixer {
             int count = 0;
             for (Voice v : voices) if (v.clip == clip) count++;
             return count;
+        }
+    }
+
+    // The newest copy is the one represented by a tile. Never poll from a timer per library.
+    float progress(Clip clip) {
+        synchronized(lock){
+            for(int i=voices.size()-1;i>=0;i--){
+                Voice v=voices.get(i);
+                if(v.clip==clip)return (float)Math.min(1.0,v.position/v.length);
+            }
+            return -1f;
         }
     }
 

@@ -12,6 +12,29 @@ import static com.ctrlra.soundboard.live.Panel.*;
 
 /** Shared artwork cache and tile layout for the two windows. */
 final class Pads {
+    private final Studio app;
+    Pads(Studio app){this.app=app;}
+
+    void progress(FrameLayout card,Clip clip,int bottom){
+        if(!app.gestures.getBoolean("progress",true)||app.mixer.copies(clip)==0)return;
+        float density=card.getResources().getDisplayMetrics().density;
+        View line=new View(card.getContext()){
+            final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas canvas){
+                float at=app.mixer.progress(clip);
+                if(at<0)return;
+                paint.setColor(0x55464f89);
+                canvas.drawRect(0,0,getWidth(),getHeight(),paint);
+                paint.setColor(0xff9faaff);
+                canvas.drawRect(0,0,getWidth()*at,getHeight(),paint);
+                if(at<1&&isShown())postInvalidateDelayed(40);
+            }
+        };
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(MATCH,Math.max(2,Math.round(2*density)),Gravity.BOTTOM);
+        lp.setMargins(Math.round(9*density),0,Math.round(9*density),Math.round((bottom+2)*density));
+        card.addView(line,lp);
+    }
+
     private final Map<byte[],Bitmap> cache=new WeakHashMap<>();
 
     Bitmap image(byte[] bytes){
@@ -84,6 +107,7 @@ final class Pads {
             lp.setMarginStart(Math.round(d*2));surface.addView(stripe,lp);
         }
         if(count>0)badge(ctx,surface,count==1?"■":"×"+count,FG,Gravity.END,d);
+        if(count>0)progress(surface,clip,0);
         return surface;
     }
     private void badge(Context c,FrameLayout host,String text,int color,int side,float d){

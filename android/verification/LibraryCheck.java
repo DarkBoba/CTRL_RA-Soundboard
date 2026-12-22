@@ -20,6 +20,19 @@ public final class LibraryCheck {
         Clip a=clip("a"),c=clip("c"),d=clip("d"),e=clip("e");
         e.section="server";
         Collections.addAll(b.clips,a,c,d,e);
+        lib.defaults(b.clips);
+        expect(lib.at(b.clips,0)==a&&lib.at(b.clips,4)==null&&lib.at(b.clips,-1)==null,"initial slots and unused positions");
+        lib.assign(1,a);
+        expect(lib.at(b.clips,1)==a&&lib.at(b.clips,0)==c,"slots swap rather than duplicate");
+        lib.assign(7,e);lib.assign(2,null);
+        expect(lib.at(b.clips,7)==e&&lib.at(b.clips,3)==null&&lib.at(b.clips,2)==null,"clear slot and move to eighth position");
+        lib.slots.set(6,"a");
+        Set<String> all=new HashSet<>(Arrays.asList("a","c","d","e"));
+        expect(!lib.valid(all),"reject duplicate slot");
+        lib.slots.set(6,"absent");expect(!lib.valid(all),"reject unknown slot");lib.assign(6,null);
+        expect(TouchControls.next(0,5,2,4,1)==5&&TouchControls.next(0,5,2,0,-1)==6,"swipe across tabs and sets");
+        expect(TouchControls.next(1,5,2,4,1)==0&&TouchControls.next(2,5,2,5,-1)==6,"restricted swipe wraps");
+        expect(TouchControls.next(3,5,2,1,-1)==1&&TouchControls.next(2,5,0,1,1)==1,"disabled swipe and missing sets");
         expect(lib.last(b.clips)==null&&lib.random(Collections.emptyList())==null,"empty history and selection");
         for(int i=0;i<60;i++)lib.started(i%2==0?c:a);
         expect(lib.history.size()==50&&lib.last(b.clips)==a&&lib.history.get(49).equals(c.id),"bounded newest-first history");
@@ -42,6 +55,7 @@ public final class LibraryCheck {
         expect(snapshot.library.sets.get(0).ids.contains("a")&&snapshot.clips.get(0).color==4&&snapshot.library.history.size()==50,"isolated snapshot");
         expect(snapshot.library.last(snapshot.clips)==snapshot.clips.get(0),"resolve by ID after edit");
         lib.started(a);lib.started(c);lib.started(a);lib.remove(a);b.clips.remove(a);
+        expect(lib.at(b.clips,1)==null&&lib.at(b.clips,7)==e&&snapshot.library.at(snapshot.clips,1)==snapshot.clips.get(0),"delete clears one slot, preserves snapshot");
         expect(lib.last(b.clips)==c&&two.ids.isEmpty()&&lib.history.size()==1,"deletion cleans sets and history");
         b.validate();
         one.ids.add("missing");

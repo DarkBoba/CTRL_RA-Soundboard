@@ -14,7 +14,9 @@ public final class Studio extends Application {
     final ExecutorService io=Executors.newSingleThreadExecutor();
     String appName;
     Board board;
-    final Pads pads=new Pads();
+    final Pads pads=new Pads(this);
+    SharedPreferences gestures;
+    boolean editLocked(){return gestures.getBoolean("protect",false);}
     Mixer mixer;
     Panel panel;
     Player player;
@@ -26,6 +28,7 @@ public final class Studio extends Application {
     @Override public void onCreate(){
         super.onCreate();
         appName=getApplicationInfo().loadLabel(getPackageManager()).toString();
+        gestures=getSharedPreferences("gestures",0);
         prefs=getSharedPreferences("audio",MODE_PRIVATE);
         background=prefs.getBoolean("background",false);
         audio=getSystemService(AudioManager.class);
@@ -110,6 +113,7 @@ public final class Studio extends Application {
         ensurePlayer();updateControls();
     }
     void pin(Clip c){
+        if(editLocked()){message("Включена защита от изменений");return;}
         if(busy||!board.clips.contains(c))return;
         c.pinned=!c.pinned;
         if(panel!=null)panel.refresh(false);

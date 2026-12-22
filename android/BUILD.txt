@@ -1,11 +1,12 @@
-﻿Исходные файлы версии 0.14.0
+﻿Исходные файлы версии 0.16.0
 app/src/main/AndroidManifest.xml содержит настройки Android.
 app/src/main/java/com/ctrlra/soundboard/live/Panel.java содержит экран приложения, разрешённые переходы и работу с документами.
 app/src/main/java/com/ctrlra/soundboard/live/ShareProvider.java выдаёт временный доступ к одному выбранному WAV.
 app/src/main/assets/stock.json — индекс звуков. В каталоге stock находятся WAV и PNG для 65 встроенных записей.
 Mixer.java смешивает PCM и передаёт поток в Android AudioTrack. Clip.java описывает одну запись. Board.java отвечает за чтение и запись библиотеки. Editor.java и Importer.java реализуют редактор и обработку файлов.
 Studio.java хранит общую библиотеку и аудиосеанс. Player.java управляет foreground service типа mediaPlayback и уведомлением. Floating.java создаёт перетаскиваемое окно TYPE_APPLICATION_OVERLAY по запросу пользователя. Mixer.java устанавливает выход AudioTrack, проверяет фактический маршрут при воспроизведении. Pads.java отвечает за обложки, сетки и частые звуки.
-SoundLibrary.java хранит состав наборов и историю. LibraryMenu.java реализует меню, CardOrder.java отвечает за перетаскивание и сортировку. Board.java записывает наборы и метки в локальные данные и JSON.
+TouchControls.java обрабатывает касания и свайпы. ControlsMenu.java настраивает жесты, слоты и панель. RadialPad.java отвечает за круговой выбор.
+SoundLibrary.java хранит слоты, состав наборов и историю. LibraryMenu.java реализует меню, CardOrder.java отвечает за перетаскивание и сортировку. Board.java записывает наборы и метки в локальные данные и JSON.
 app/src/main/res — логотип и тема.
 Используются Python 3.9+, JDK 17 или 21, Android SDK Platform 35, Android SDK Build-Tools 35.0.0. Дополнительные библиотеки не требуются.
 Укажите путь к SDK в ANDROID_HOME или ANDROID_SDK_ROOT. Проверьте, что java и keytool есть в PATH. В распакованной папке запустите py -3 build.py на Windows или python3 build.py в Linux. При первом запуске задайте пароль для своего signing.p12, затем подтвердите его при подписании. Итоговый файл — CTRL_RA-custom.apk.

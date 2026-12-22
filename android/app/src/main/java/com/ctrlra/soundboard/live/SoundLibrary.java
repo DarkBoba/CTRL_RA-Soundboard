@@ -21,6 +21,28 @@ final class SoundLibrary {
     final ArrayList<SoundSet> sets=new ArrayList<>();
     final ArrayList<String> history=new ArrayList<>();
 
+    // Six shared positions and two optional positions for the extended strip.
+    static final int QUICK=6, CAPACITY=8;
+    final ArrayList<String> slots=new ArrayList<>();
+    void defaults(List<Clip> clips){
+        slots.clear();
+        for(int i=0;i<CAPACITY;i++)slots.add(i<clips.size()?clips.get(i).id:"");
+    }
+    Clip at(List<Clip> clips,int index){
+        if(index<0||index>=slots.size())return null;
+        String id=slots.get(index);
+        for(Clip c:clips)if(c.id.equals(id))return c;
+        return null;
+    }
+    void assign(int index,Clip clip){
+        if(index<0||index>=CAPACITY)throw new IllegalArgumentException();
+        while(slots.size()<CAPACITY)slots.add("");
+        String id=clip==null?"":clip.id;
+        int previous=slots.indexOf(id);
+        if(!id.isEmpty()&&previous>=0)Collections.swap(slots,index,previous);
+        else slots.set(index,id);
+    }
+
     void copyTo(SoundLibrary other){
         for(SoundSet set:sets){
             SoundSet copy=new SoundSet(set.name);
@@ -28,6 +50,7 @@ final class SoundLibrary {
             other.sets.add(copy);
         }
         other.history.addAll(history);
+        other.slots.addAll(slots);
     }
     boolean validName(String name,SoundSet except){
         if(name.isEmpty()||name.length()>40||!name.trim().equals(name))return false;
@@ -35,6 +58,9 @@ final class SoundLibrary {
         return true;
     }
     boolean valid(Set<String> ids){
+        if(slots.size()>CAPACITY)return false;
+        Set<String> assigned=new HashSet<>();
+        for(String id:slots)if(!id.isEmpty()&&(!ids.contains(id)||!assigned.add(id)))return false;
         if(history.size()>MAX_HISTORY||sets.size()>MAX_SETS||!ids.containsAll(history))return false;
         for(SoundSet set:sets){
             if(!validName(set.name,set)||!ids.containsAll(set.ids)||
@@ -43,6 +69,7 @@ final class SoundLibrary {
         return true;
     }
     void remove(Clip clip){
+        Collections.replaceAll(slots,clip.id,"");
         history.removeAll(Collections.singleton(clip.id));
         for(SoundSet set:sets)set.include(clip,false);
     }

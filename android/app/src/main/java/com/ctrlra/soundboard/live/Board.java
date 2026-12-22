@@ -51,6 +51,7 @@ final class Board {
     static Board defaults(Context ctx) throws IOException {
         Board b = new Board();
         b.addBundled(ctx, false);
+        b.library.defaults(b.clips);
         b.validate();
         return b;
     }
@@ -143,6 +144,7 @@ final class Board {
             b.validate();
             if(!local && b.catalogRevision<9 && b.clips.stream().anyMatch(c->c.id.matches("[sc][0-9]{2}")))
                 b.addBundled(ctx,true);
+            if(b.library.slots.isEmpty())b.library.defaults(b.clips);
             return b;
         } catch (IllegalStateException | IllegalArgumentException e) {
             throw new IOException("Некорректные данные библиотеки", e);
@@ -165,6 +167,9 @@ final class Board {
                 case "history":
                     if(local)readIds(r,input,library.history,SoundLibrary.MAX_HISTORY);
                     else r.skipValue();
+                    break;
+                case "quickSlots":
+                    readIds(r,input,library.slots,SoundLibrary.CAPACITY);
                     break;
                 case "soundSets":
                     r.beginArray();
@@ -477,6 +482,9 @@ final class Board {
             for(String id:library.history)w.value(id);
             w.endArray();
         }
+        w.name("quickSlots").beginArray();
+        for(String id:library.slots)w.value(id);
+        w.endArray();
         w.name("soundSets").beginArray();
         for(SoundLibrary.SoundSet set:library.sets){
             w.beginObject().name("name").value(set.name).name("ids").beginArray();

@@ -25,19 +25,24 @@ final class LibraryMenu {
         host.refresh(false);
         host.schedule();
     }
+    private void replay(Clip clip){
+        if(host.studio.restart(clip))TouchControls.feedback(host.studio,host.root);
+    }
     void quick(){
         Clip last=library.last(board.clips);
         List<Clip> visible=host.displayedClips();
-        String[] items={last==null?"Повторить последний":"Повторить · "+last.name,
+        String[] items={"Быстрые слоты",last==null?"Повторить последний":"Повторить · "+last.name,
                 "Случайный звук · "+visible.size(),"История · "+library.history.size(),
-                "Мои наборы · "+library.sets.size(),"Изменить порядок звуков"};
+                "Мои наборы · "+library.sets.size(),"Изменить порядок звуков","Меню звука…"};
         dialog("Быстрые действия").setItems(items,(d,i)->{
             switch(i){
-                case 0:host.studio.restart(last);break;
-                case 1:host.studio.restart(library.random(visible));break;
-                case 2:history();break;
-                case 3:sets();break;
-                case 4:host.startOrdering();break;
+                case 0:host.shortcuts().quick();break;
+                case 1:replay(last);break;
+                case 2:replay(library.random(visible));break;
+                case 3:history();break;
+                case 4:sets();break;
+                case 5:host.startOrdering();break;
+                case 6:host.shortcuts().chooseClip();break;
             }
         }).show();
     }
@@ -46,10 +51,11 @@ final class LibraryMenu {
         if(recent.isEmpty()){host.info("История пока пуста");return;}
         String[] names=new String[recent.size()];
         for(int i=0;i<names.length;i++)names[i]=(i+1)+"   "+recent.get(i).name;
-        dialog("История · сначала новые").setItems(names,(d,i)->host.studio.restart(recent.get(i)))
-            .setNeutralButton("Очистить",(d,n)->dialog("Очистить историю запусков?")
+        AlertDialog.Builder history=dialog("История · сначала новые").setItems(names,(d,i)->replay(recent.get(i)));
+        if(!host.studio.editLocked())history.setNeutralButton("Очистить",(d,n)->dialog("Очистить историю запусков?")
                 .setMessage("Счётчики во вкладке «Частые» сохранятся.")
-                .setPositiveButton("Очистить",(q,j)->{library.history.clear();changed();}).show()).show();
+                .setPositiveButton("Очистить",(q,j)->{library.history.clear();changed();}).show());
+        history.show();
     }
     void color(Clip clip){
         CharSequence[] names=new CharSequence[SoundLibrary.colors.length];
@@ -72,7 +78,7 @@ final class LibraryMenu {
             names[i+1]=s.name+"  ·  "+s.ids.size();
         }
         AlertDialog.Builder b=dialog("Мои наборы").setItems(names,(d,i)->{
-            if(i==0)name(null,null);
+            if(i==0){if(!host.blocked())name(null,null);}
             else host.openSet(choices.get(i-1));
         });
         if(!choices.isEmpty())b.setNeutralButton("Управление",(d,n)->{
@@ -83,6 +89,7 @@ final class LibraryMenu {
         b.show();
     }
     void manage(SoundSet set){
+        if(host.blocked())return;
         dialog(set.name).setItems(new String[]{"Выбрать звуки","Изменить порядок","Переименовать","Удалить набор"},(d,i)->{
             switch(i){
                 case 0:members(set);break;

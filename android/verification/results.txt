@@ -1,13 +1,15 @@
-CTRL_RA Soundboard 0.14.0 • Android • 2026-12-22
-APK SHA-256
-58c06f9c1558f3e09431c27fc54d24bd27744b612c9d13d0c8dfae024dc25f87
+CTRL_RA Soundboard 0.16.0 • 23 декабря 2026
 
-PASS application label, package com.ctrlra.soundboard.live, versionCode 1400
-PASS ZIP integrity, zipalign, APK v3 signature
-PASS same signing certificate, permissions and 131 assets as 0.12.1
-
-JVM • 16/16
+JVM • StereoCheck, LibraryCheck, BackupCheck
 PASS stereo, loop, gain, layering, end of clip
+PASS initial slots and unused positions
+PASS slots swap rather than duplicate
+PASS clear slot and move to eighth position
+PASS reject duplicate slot
+PASS reject unknown slot
+PASS swipe across tabs and sets
+PASS restricted swipe wraps
+PASS disabled swipe and missing sets
 PASS empty history and selection
 PASS bounded newest-first history
 PASS single sound
@@ -20,14 +22,30 @@ PASS insertion earlier
 PASS insertion later
 PASS isolated snapshot
 PASS resolve by ID after edit
+PASS delete clears one slot, preserves snapshot
 PASS deletion cleans sets and history
 PASS reject unknown IDs
 PASS reject duplicate entries
-
-JVM • BackupCheck • 4/4
 PASS legacy JSON + custom WAV
+PASS old library gets initial slots
 PASS JSON sets and color without history
+PASS JSON preserves empty slots and order
 PASS 500 clips and 50 independently ordered sets with 25000 references
+PASS disk restores eighth slot by ID
 PASS disk persistence with 50 recent plays
 
-Android instrumentation • incomplete (see QA.txt)
+Robolectric 4.14.1 • JUnit 4.13.2 • JDK 21 • 360×720 dp, hdpi
+PASS API 29 UiTest.library
+PASS API 29 UiTest.overlay
+PASS API 29 UiTest.ring
+PASS API 29 UiTest.gestures
+PASS API 29 UiTest.position
+PASS API 35 UiTest.library
+PASS API 35 UiTest.overlay
+PASS API 35 UiTest.ring
+PASS API 35 UiTest.gestures
+PASS API 35 UiTest.position
+
+OK (10 tests)
+
+В журнале Robolectric есть предупреждение Invalid ID 0x00000000. Падений тестов нет. Запуск Probe на устройстве не выполнялся.

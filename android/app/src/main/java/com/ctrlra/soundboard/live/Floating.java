@@ -15,13 +15,13 @@ final class Floating {
     private final Studio app;
     private final Context ctx;
     private final WindowManager wm;
-    private final WindowManager.LayoutParams pos;
-    private final LinearLayout window;
+    final WindowManager.LayoutParams pos;
+    final LinearLayout window;
     private final ArrayList<Clip> items=new ArrayList<>();
     private final String[] names={"Все","★","Мои","Частые"};
     private final TextView[] tabs=new TextView[4];
     private TextView header,stop,more;
-    private boolean actions,recent;
+    private boolean actions,recent,quick;
     private SoundLibrary.SoundSet selected;
     private final ArrayList<String> choices=new ArrayList<>();
     private BaseAdapter adapter;
@@ -30,16 +30,62 @@ final class Floating {
     private ImageView lockButton;
     private View handle;
     private int width,height,boundW,boundH;
-    private boolean locked;
+    boolean locked;
     private int first;
     private int savedX,savedY;
     private boolean small,attached;
     private int tab;
     private final android.content.SharedPreferences location;
 
+    private final TouchControls touch;
+    private final int layout;
+    private boolean landscape,ringOpen,dimmed;
+    boolean docked;
+    private RadialPad ring;
+    private LinearLayout miniKeys;
+    private final String[] miniState=new String[SoundLibrary.CAPACITY];
+    private static final int[] SECONDS={0,5,15,30,60};
+    private final Runnable dim=()->{dimmed=true;opacity();};
+    private final Runnable hide=this::hideIdle;
+    private void hideIdle(){
+        if(!attached||ringOpen)return;
+        if(!small)toggle();
+        else if(!docked&&location.getBoolean("dock",false))dock();
+    }
+    private void opacity(){
+        float base=location.getInt("opacity",100)/100f;
+        window.setAlpha(dimmed?base*(1-.25f*location.getInt("fade",0)):base);
+    }
+    private void clearTimers(){
+        app.ui.removeCallbacks(dim);app.ui.removeCallbacks(hide);
+    }
+    private void activity(boolean released){
+        clearTimers();dimmed=false;opacity();
+        if(!attached||!released)return;
+        if(location.getInt("fade",0)>0)app.ui.postDelayed(dim,3000);
+        int delay=SECONDS[location.getInt("timeout",0)];
+        if(delay>0&&(!small||(!docked&&location.getBoolean("dock",false))))app.ui.postDelayed(hide,delay*1000L);
+    }
+    private String prefix(){return landscape?"land_":"";}
+    private void restore(){
+        landscape=ctx.getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        String key=prefix();
+        width=location.getInt(key+"width",dp(282));height=location.getInt(key+"height",dp(348));
+        pos.x=savedX=location.getInt(key+"x",dp(12));pos.y=savedY=location.getInt(key+"y",dp(90));
+        tab=location.getInt(key+"tab",location.getInt("tab",0));
+        if(tab<0||tab>=tabs.length)tab=0;
+    }
     void savePosition(){
-        location.edit().putInt("x",pos.x).putInt("y",pos.y).putInt("tab",tab)
-            .putInt("width",width).putInt("height",height).apply();
+        String key=prefix();
+        location.edit().putInt(key+"x",small?savedX:pos.x).putInt(key+"y",small?savedY:pos.y)
+            .putInt(key+"tab",tab).putInt(key+"width",width).putInt(key+"height",height).apply();
+    }
+    void configurationChanged(){
+        if(ring!=null)ring.cancel();
+        boolean wasDocked=docked;
+        docked=false;restore();build();resize();
+        if(wasDocked)dock();
+        activity(true);
     }
     Floating(Player service,Studio app){
         this.app=app;
@@ -52,11 +98,21 @@ final class Floating {
                 |WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
         pos.setTitle(app.appName);
         pos.gravity=Gravity.TOP|Gravity.LEFT;
-        pos.x=location.getInt("x",dp(12));pos.y=location.getInt("y",dp(90));
-        width=location.getInt("width",dp(282));height=location.getInt("height",dp(348));
-        tab=location.getInt("tab",0);locked=location.getBoolean("locked",false);
-        if(tab<0||tab>=tabs.length)tab=0;
-        window=box(true);
+        touch=new TouchControls(app);
+        layout=location.getInt("layout",0);
+        small=layout==2;
+        locked=location.getBoolean("locked",false);
+        restore();
+        window=new LinearLayout(ctx){
+            @Override public boolean dispatchTouchEvent(MotionEvent event){
+                int action=event.getActionMasked();
+                if(action==MotionEvent.ACTION_DOWN)activity(false);
+                boolean result=super.dispatchTouchEvent(event);
+                if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)activity(true);
+                return result;
+            }
+        };
+        window.setOrientation(LinearLayout.VERTICAL);window.setGravity(Gravity.CENTER_VERTICAL);
         window.setElevation(dp(6));
         window.setOnApplyWindowInsetsListener((v,insets)->insets);
     }
@@ -116,7 +172,7 @@ final class Floating {
                             else if(boundH-pos.y-pos.height<range)pos.y=boundH-pos.height;
                             resize();
                         }
-                        if(small){savedX=pos.x;savedY=pos.y;}
+                        if(small){finishMove();return true;}
                         savePosition();return true;
                     case MotionEvent.ACTION_CANCEL:
                         if(moving){pos.x=x;pos.y=y;if(sizing){width=initialWidth;height=initialHeight;}resize();}
@@ -136,9 +192,20 @@ final class Floating {
         }else{
             Point point=new Point();wm.getDefaultDisplay().getSize(point);w=point.x;h=point.y-dp(24);
         }
-        boundW=w;boundH=h;
-        pos.width=Math.min(small?dp(50):width,w);pos.height=Math.min(small?dp(50):height,h);
-        if(!small&&list!=null){
+        boundW=w=Math.max(1,w);boundH=h=Math.max(1,h);
+        if(ringOpen){
+            pos.width=pos.height=Math.min(dp(280),Math.min(w,h));
+        }else if(small){
+            pos.width=Math.min(w,dp(docked?20:50));pos.height=Math.min(h,dp(50));
+        }else if(layout!=0){
+            int length=2*dp(6)+dp(36)+dp(42)+miniCount()*dp(46);
+            pos.width=Math.min(w,vertical()?dp(58):length);
+            pos.height=Math.min(h,vertical()?length:dp(58));
+            fitMini();
+        }else{
+            pos.width=Math.min(width,w);pos.height=Math.min(height,h);
+        }
+        if(!small&&layout==0&&list!=null){
             int columns=columns();
             if(list.getNumColumns()!=columns)list.setNumColumns(columns);
         }
@@ -149,33 +216,74 @@ final class Floating {
         return actions?1:Math.max(2,Math.min(6,(pos.width-dp(10))/dp(72)));
     }
     void show(){
-        build();resize();wm.addView(window,pos);attached=true;
+        build();resize();wm.addView(window,pos);attached=true;activity(true);
     }
     void remove(){
+        clearTimers();
         if(attached)try{wm.removeViewImmediate(window);}catch(RuntimeException ignored){}
         attached=false;
     }
-    private void toggle(){
+    private int ringX,ringY;
+    void openRing(){
+        ringOpen=true;ringX=pos.x;ringY=pos.y;
+        int r=Math.min(dp(280),Math.min(boundW,boundH))/2;
+        pos.x+=pos.width/2-r;pos.y+=pos.height/2-r;
+        window.setBackground(null);resize();
+    }
+    void closeRing(){
+        ringOpen=false;pos.x=ringX;pos.y=ringY;
+        surface();resize();
+    }
+    private void dock(){
+        docked=true;
+        boolean right=pos.x+pos.width/2>=boundW/2;
+        pos.x=right?boundW-dp(20):0;
+        surface();resize();refresh();
+    }
+    void finishMove(){
+        if(locked)return;
+        if(location.getBoolean("dock",false)&&(pos.x<dp(24)||pos.x+pos.width>boundW-dp(24)))dock();
+        else{
+            docked=false;
+            if(location.getBoolean("snap",true)){
+                if(pos.x<dp(24))pos.x=0;
+                if(pos.x+pos.width>boundW-dp(24))pos.x=boundW-dp(50);
+            }
+            surface();resize();refresh();
+        }
+        savedX=pos.x;savedY=pos.y;savePosition();
+    }
+    void toggle(){
         if(!small){
-            first=list.getFirstVisiblePosition();
+            if(layout==0)first=list.getFirstVisiblePosition();
             savedX=pos.x;savedY=pos.y;
             if(pos.x+pos.width==boundW)pos.x=boundW-dp(50);
         }else{
-            pos.x=savedX;pos.y=savedY;
+            docked=false;pos.x=savedX;pos.y=savedY;
         }
         small=!small;build();resize();
-        if(!small)list.setSelection(first);
+        if(small&&location.getBoolean("dock",false))dock();
+        if(!small&&layout==0)list.setSelection(first);
+    }
+    private void surface(){
+        GradientDrawable surface=shape(small?ACC:BG,small?(docked?9:25):16);
+        surface.setStroke(dp(1),0xff616587);window.setBackground(surface);
     }
     private void build(){
-        window.removeAllViews();
+        window.removeAllViews();window.setOrientation(LinearLayout.VERTICAL);ring=null;miniKeys=null;touch.reset();
         int padding=small?0:dp(6);window.setPadding(padding,padding,padding,padding);
-        GradientDrawable surface=shape(small?ACC:BG,small?25:16);
-        surface.setStroke(dp(1),0xff616587);window.setBackground(surface);
+        surface();
         if(small){
-            header=key("♫",0,this::toggle);header.setTextSize(20);drag(header,false);
-            header.setContentDescription("Развернуть или переместить "+app.appName);
-            put(window,header,MATCH,MATCH,0);refresh();return;
+            if(layout==2){
+                ring=new RadialPad(this,app);put(window,ring,MATCH,MATCH,0);
+            }else{
+                header=key("♫",0,this::toggle);header.setTextSize(20);drag(header,false);
+                header.setContentDescription("Развернуть или переместить "+app.appName);
+                put(window,header,MATCH,MATCH,0);
+            }
+            refresh();return;
         }
+        if(layout!=0){buildMini();refresh();return;}
         LinearLayout title=box(false);
         header=key("",0,this::toggle);header.setGravity(Gravity.CENTER_VERTICAL);
         header.setSingleLine(false);header.setMaxLines(2);
@@ -198,13 +306,22 @@ final class Floating {
         LinearLayout strip=box(false);
         for(int i=0;i<tabs.length;i++){
             int n=i;
-            tabs[i]=key(names[i],0,()->{actions=false;recent=false;selected=null;tab=n;savePosition();refresh();list.setSelection(0);});
+            tabs[i]=key(names[i],0,()->{actions=false;recent=false;quick=false;selected=null;touch.reset();tab=n;savePosition();refresh();list.setSelection(0);});
             if(i==1)tabs[i].setContentDescription("Избранное");
             tabs[i].setTextSize(12);
             put(strip,tabs[i],0,32,i==3?1.45f:1f);
         }
         put(window,strip,MATCH,38,0);
-        list=new GridView(ctx);
+        list=new GridView(ctx){
+            final TouchControls.Swipe detector=new TouchControls.Swipe();
+            @Override public boolean dispatchTouchEvent(MotionEvent event){
+                if(!actions&&app.gestures.getInt("swipe",0)!=3&&detector.take(this,event,Floating.this::swipe,()->{
+                    MotionEvent cancel=MotionEvent.obtain(event);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);super.dispatchTouchEvent(cancel);cancel.recycle();
+                }))return true;
+                return super.dispatchTouchEvent(event);
+            }
+        };
         list.setSelector(new ColorDrawable(Color.TRANSPARENT));list.setVerticalSpacing(dp(4));
         list.setHorizontalSpacing(dp(4));list.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         list.setNumColumns(3);list.setClipToPadding(false);list.setPadding(0,dp(2),0,dp(2));
@@ -221,21 +338,24 @@ final class Floating {
                     return option;
                 }
                 Clip c=items.get(i);
-                return app.pads.pad(ctx,c,app.mixer.copies(c),true,()->{
-                    boolean start=app.mixer.copies(c)==0;
-                    app.play(c,false);
-                    if(start&&!app.busy&&!small&&location.getBoolean("auto",false))toggle();
-                },()->app.pin(c));
+                return app.pads.pad(ctx,c,app.mixer.copies(c),true,()->press(c,false),()->press(c,true));
             }
         };
-        empty=key("Нет звуков",0,()->{});empty.setEnabled(false);empty.setTextColor(SUB);
+        empty=new TextView(ctx);
+        empty.setTextColor(SUB);empty.setTextSize(13);empty.setGravity(Gravity.CENTER);
+        TouchControls.Swipe blankSwipe=new TouchControls.Swipe();
+        empty.setOnTouchListener((v,e)->{
+            if(app.gestures.getInt("swipe",0)==3)return false;
+            blankSwipe.take(v,e,this::swipe,()->{});
+            return true;
+        });
         list.setAdapter(adapter);put(window,list,MATCH,0,1);put(window,empty,MATCH,0,1);
         list.setEmptyView(empty);
         put(window,new Space(ctx),1,4,0);
         LinearLayout bottom=box(false);
         put(bottom,key("−",EDGE,()->volume(-5)),38,36,0);
         put(bottom,new Space(ctx),4,1,0);
-        stop=key("",RED,app.mixer::stopAll);put(bottom,stop,0,36,1);
+        stop=key("",RED,this::stopAll);put(bottom,stop,0,36,1);
         put(bottom,new Space(ctx),4,1,0);
         put(bottom,key("＋",EDGE,()->volume(5)),38,36,0);
         handle=new View(ctx){
@@ -253,16 +373,105 @@ final class Floating {
         put(window,bottom,MATCH,38,0);
         refresh();
     }
+    private void swipe(int delta){
+        int n=tabs.length;
+        ArrayList<SoundLibrary.SoundSet> sets=app.board.library.sets;
+        int from=selected==null?tab:n+sets.indexOf(selected);
+        int target=TouchControls.next(app.gestures.getInt("swipe",0),n,sets.size(),from,delta);
+        if(target==from)return;
+        if(target<n)tabs[target].performClick();
+        else choose(3+target-n);
+    }
+    private void stopAll(){
+        TouchControls.feedback(app,window);touch.reset();app.mixer.stopAll();
+    }
+    private void press(Clip c,boolean hold){
+        boolean start=touch.tap(window,c,hold,null);
+        if(start&&!small&&location.getBoolean("auto",false))toggle();
+    }
+    private boolean vertical(){return location.getInt("axis",0)==1;}
+    private int miniCount(){return location.getInt("length",2)+4;}
+    private void buildMini(){
+        boolean vertical=vertical();
+        window.setOrientation(vertical?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+        header=key("⠿",0,this::toggle);header.setTextSize(20);header.setContentDescription("Переместить или свернуть");
+        drag(header,false);put(window,header,vertical?MATCH:36,vertical?36:MATCH,0);
+        miniKeys=box(vertical);
+        FrameLayout scroll;
+        if(vertical){
+            ScrollView sv=new ScrollView(ctx);sv.setVerticalScrollBarEnabled(false);scroll=sv;
+        }else{
+            HorizontalScrollView sv=new HorizontalScrollView(ctx);sv.setHorizontalScrollBarEnabled(false);scroll=sv;
+        }
+        scroll.addView(miniKeys,new FrameLayout.LayoutParams(vertical?MATCH:WRAP,vertical?WRAP:MATCH));
+        put(window,scroll,vertical?MATCH:0,vertical?0:MATCH,1);
+        stop=key("■",RED,this::stopAll);stop.setTextSize(17);stop.setContentDescription("Стоп все");
+        put(window,stop,vertical?MATCH:42,vertical?42:MATCH,0);
+    }
+    private void fitMini(){
+        boolean column=vertical();
+        int room=(column?pos.height:pos.width)-2*dp(6)-dp(36)-dp(42);
+        int size=Math.max(dp(40),Math.min(dp(46),room/miniCount()));
+        for(int i=0;i<miniKeys.getChildCount();i++){
+            View key=miniKeys.getChildAt(i);
+            ViewGroup.LayoutParams lp=key.getLayoutParams();
+            int w=column?MATCH:size,h=column?size:MATCH;
+            if(lp.width!=w||lp.height!=h){
+                lp.width=w;lp.height=h;key.setLayoutParams(lp);
+            }
+        }
+    }
+    private void refreshMini(){
+        stop.setAlpha(app.mixer.total()>0?1:.64f);
+        // Preserve touch targets when another clip starts or finishes.
+        boolean progress=app.gestures.getBoolean("progress",true);
+        for(int i=0;i<miniCount();i++){
+            Clip c=app.board.library.at(app.board.clips,i);
+            int copies=c==null?0:app.mixer.copies(c);
+            View old=miniKeys.getChildAt(i);
+            String state=c==null?"":c.color+"/"+copies+"/"+progress;
+            if(old!=null&&old.getTag()==c&&state.equals(miniState[i]))continue;
+            miniState[i]=state;
+            if(old!=null)miniKeys.removeViewAt(i);
+            if(c==null){
+                TextView blank=key("＋"+(i+1),CARD,()->app.message("Назначьте слот в настройках приложения"));
+                blank.setTextColor(SUB);miniKeys.addView(blank,i,new LinearLayout.LayoutParams(dp(46),dp(46)));continue;
+            }
+            FrameLayout cell=new FrameLayout(ctx);cell.setTag(c);
+            GradientDrawable bg=shape(copies==0?CARD:SEL,9);
+            bg.setStroke(dp(2),c.color!=0?SoundLibrary.colors[c.color]:copies>0?LITE:BG);
+            cell.setBackground(bg);
+            ImageView image=new ImageView(ctx);
+            Bitmap art=app.pads.image(c.image);
+            if(art!=null)image.setImageBitmap(art);else image.setImageResource(android.R.drawable.ic_media_play);
+            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            cell.addView(image,new FrameLayout.LayoutParams(dp(31),dp(31),Gravity.CENTER));
+            cell.setOnClickListener(v->press(c,false));
+            cell.setOnLongClickListener(v->{press(c,true);return true;});
+            cell.setContentDescription("Слот "+(i+1)+" · "+c.name+" · играет "+copies);
+            if(copies>0){
+                app.pads.progress(cell,c,0);
+                TextView badge=new TextView(ctx);
+                badge.setText("×"+copies);badge.setTextSize(10);badge.setTextColor(FG);
+                badge.setBackground(shape(BG,4));
+                cell.addView(badge,new FrameLayout.LayoutParams(WRAP,WRAP,Gravity.END|Gravity.TOP));
+            }
+            miniKeys.addView(cell,i,new LinearLayout.LayoutParams(dp(46),dp(46)));
+        }
+        fitMini();
+    }
     private void choose(int i){
         actions=false;
         if(i<=1){
             Clip clip=i==0?app.board.library.last(app.board.clips):app.board.library.random(items);
             refresh();
+            if(clip!=null)TouchControls.feedback(app,window);
             if(app.restart(clip)&&!small&&location.getBoolean("auto",false))toggle();
             return;
         }
-        selected=null;recent=i==2;
-        if(i>=3&&i-3<app.board.library.sets.size())selected=app.board.library.sets.get(i-3);
+        selected=null;quick=false;recent=i==2;touch.reset();
+        if(i==3+app.board.library.sets.size())quick=true;
+        else if(i>=3&&i-3<app.board.library.sets.size())selected=app.board.library.sets.get(i-3);
         refresh();list.setSelection(0);
     }
     void volume(int delta){
@@ -274,15 +483,20 @@ final class Floating {
     void refresh(){
         int count=app.mixer.total();
         locked=location.getBoolean("locked",false);
-        window.setAlpha(location.getInt("opacity",100)/100f);
-        if(small){header.setText(count>0?"♫ "+count:"♫");return;}
+        opacity();
+        if(small){
+            if(ring!=null)ring.invalidate();
+            else header.setText(docked?"⋮":count>0?"♫ "+count:"♫");
+            return;
+        }
+        if(layout!=0){refreshMini();return;}
         handle.setVisibility(locked?View.GONE:View.VISIBLE);
         lockButton.setColorFilter(locked?0xffffffff:SUB);
         lockButton.setBackground(shape(locked?ACC:0,10));
         lockButton.setContentDescription(locked?"Разблокировать панель":"Зафиксировать панель");
         SoundLibrary library=app.board.library;
         if(selected!=null&&!library.sets.contains(selected))selected=null;
-        String title=actions?"Действия":recent?"История":selected!=null?selected.name:app.appName;
+        String title=actions?"Действия":quick?"Быстрые слоты":recent?"История":selected!=null?selected.name:app.appName;
         header.setText("⠿  "+title+"  "+Math.round(app.board.master*100)+"%");
         more.setText(actions?"‹":"⋯");
         more.setContentDescription(actions?"К звукам":"Быстрые действия и наборы");
@@ -290,9 +504,15 @@ final class Floating {
         stop.setText(count>0?"■  Стоп · "+count:"■  Стоп");
         stop.setAlpha(count==0?.58f:1f);
         for(int i=0;i<tabs.length;i++)
-            tabs[i].setBackground(shape(!actions&&!recent&&selected==null&&i==tab?ACC:0,10));
+            tabs[i].setBackground(shape(!actions&&!recent&&!quick&&selected==null&&i==tab?ACC:0,10));
         items.clear();
         if(selected!=null)items.addAll(SoundLibrary.resolve(app.board.clips,selected.ids));
+        else if(quick){
+            for(int i=0;i<SoundLibrary.QUICK;i++){
+                Clip c=library.at(app.board.clips,i);
+                if(c!=null)items.add(c);
+            }
+        }
         else if(recent)items.addAll(SoundLibrary.resolve(app.board.clips,library.history));
         else{
             for(Clip c:app.board.clips)if(tab==0||tab==3||(tab==1&&c.favorite)||(tab==2&&"custom".equals(c.section)))items.add(c);
@@ -306,8 +526,9 @@ final class Floating {
             choices.add("Случайный звук · "+items.size());
             choices.add("История · "+library.history.size());
             for(SoundLibrary.SoundSet set:library.sets)choices.add("Набор · "+set.name);
+            choices.add("Быстрые слоты");
         }
-        empty.setText(recent?"История пока пуста":selected!=null?"В наборе нет звуков":
+        empty.setText(quick?"Назначьте звуки в приложении":recent?"История пока пуста":selected!=null?"В наборе нет звуков":
                 tab==1?"Отметьте звуки звёздочкой":"Нет звуков");
         adapter.notifyDataSetChanged();
     }

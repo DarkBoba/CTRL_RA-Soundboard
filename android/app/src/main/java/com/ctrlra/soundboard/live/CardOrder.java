@@ -57,7 +57,7 @@ final class CardOrder implements View.OnDragListener {
     }
     void drop(Clip from,Clip to){
         reset();
-        if(panel.sorting&&from!=to&&to!=null){
+        if(panel.sorting&&!panel.studio.editLocked()&&from!=to&&to!=null){
             if(SoundLibrary.move(panel.board.clips,panel.activeSet,from,to))panel.schedule();
             else panel.info("Выберите место внутри того же раздела");
         }
