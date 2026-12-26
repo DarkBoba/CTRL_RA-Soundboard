@@ -163,13 +163,13 @@ public class Probe extends Instrumentation {
             check("overlay",()->app.player!=null&&floating()!=null&&list().isShown()&&list().getChildCount()>0);
             capture("overlay");
             runOnMainSync(()->control("more").performClick());
-            check("overlay actions",()->list().getCount()==5&&list().getNumColumns()==1
+            check("overlay actions",()->list().getCount()==6&&list().getNumColumns()==1
                 &&list().getChildCount()>=3&&!list().isLayoutRequested());
             capture("actions");
             runOnMainSync(()->list().getChildAt(2).performClick());
             check("overlay history",()->list().getCount()==2&&list().getItemAtPosition(0)==app.board.clips.get(2));
             runOnMainSync(()->control("more").performClick());
-            check("set shortcut",()->list().getCount()==5&&list().getChildCount()>=4&&!list().isLayoutRequested());
+            check("set shortcut",()->list().getCount()==6&&list().getChildCount()>=4&&!list().isLayoutRequested());
             runOnMainSync(()->list().getChildAt(3).performClick());
             check("overlay set order",()->list().getCount()==3&&list().getItemAtPosition(0)==second);
             check("grid mode restored",()->p.mode==1&&!p.expanded);

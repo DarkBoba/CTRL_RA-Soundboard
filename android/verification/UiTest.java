@@ -11,6 +11,7 @@ import android.os.*;
 import android.graphics.*;
 import android.app.*;
 import android.content.*;
+import android.media.AudioManager;
 import java.util.concurrent.TimeUnit;
 import java.io.*;
 @RunWith(RobolectricTestRunner.class)
@@ -158,5 +159,177 @@ public class UiTest {
         f.configurationChanged();assertEquals(44,f.pos.x);assertEquals(60,f.pos.y);
     }finally{config.orientation=orientation;}
     f.configurationChanged();assertEquals(27,f.pos.x);assertEquals(53,f.pos.y);
+ }
+ AlertDialog dialog(){
+    AlertDialog d=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+    assertTrue(d.isShowing());return d;
+ }
+ void awaitIO()throws Exception{
+    app.io.submit(()->{}).get(25,TimeUnit.SECONDS);idle();
+ }
+ @Test public void linksAndWallets()throws Exception{
+    ViewGroup toolbar=(ViewGroup)p.root.getChildAt(0);
+    String[] urls={"https://www.ctrl-ra.org/","https://t.me/ctrl_ra"};
+    for(int i=0;i<2;i++){
+        toolbar.getChildAt(i).performClick();
+        Intent intent=Shadows.shadowOf(p).getNextStartedActivity();
+        assertEquals(Intent.ACTION_VIEW,intent.getAction());assertEquals(urls[i],intent.getDataString());
+    }
+    p.donations();idle();AlertDialog d=dialog();View root=d.getWindow().getDecorView();
+    save(root,"donations");
+    String[] addresses={"TREtSobmu6zjQEmEJPHuqCp1upZLcK9mLK","UQDD4aCbMQTfxRa8vE5xpVOT9jAXjWPiVR-"+'_'+"nz0SoD0ID9L7"};
+    java.util.ArrayList<View> buttons=new java.util.ArrayList<>();
+    root.findViewsWithText(buttons,"Скопировать адрес",View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+    assertEquals(2,buttons.size());
+    for(int i=0;i<2;i++){
+        buttons.get(i).performClick();
+        assertEquals(addresses[i],p.getSystemService(ClipboardManager.class).getPrimaryClip().getItemAt(0).getText().toString());
+    }
+    d.dismiss();
+ }
+ @Test public void replacement()throws Exception{
+    Board old=app.board;Clip first=old.clips.get(0);
+    first.name="Private name";app.gestures.edit().putInt("double",2).apply();
+    Board other=old.snapshot();other.clips.remove(0);other.library.remove(first);
+    p.tools.confirm(other,false);idle();dialog().getButton(-2).performClick();idle();assertSame(old,app.board);
+    p.tools.confirm(other,false);idle();dialog().getButton(-1).performClick();idle();awaitIO();
+    assertFalse(app.busy);assertSame(other,app.board);assertEquals(64,Board.load(app).clips.size());
+    assertEquals("Private name",Board.previous(app).clips.get(0).name);
+    p.tools.preview(null);awaitIO();dialog().getButton(-1).performClick();idle();awaitIO();
+    assertEquals(65,app.board.clips.size());assertEquals(64,Board.previous(app).clips.size());
+    assertEquals(2,app.gestures.getInt("double",0));
+    p.tools.diagnostics();awaitIO();
+    AlertDialog report=dialog();save(report.getWindow().getDecorView(),"diagnostics");
+    report.getButton(-3).performClick();idle();
+    String text=p.getSystemService(ClipboardManager.class).getPrimaryClip().getItemAt(0).getText().toString();
+    assertFalse(text.contains("Private name"));assertFalse(text.contains("/data/"));assertTrue(text.contains("65 звуков"));
+    assertTrue(text.contains("проверена"));assertEquals(0,app.mixer.total());
+ }
+ @Test public void sourcePicker()throws Exception{
+    SoundLibrary lib=p.board.library;SoundLibrary.SoundSet a=new SoundLibrary.SoundSet("Реакции");
+    a.include(p.board.clips.get(5),true);a.include(p.board.clips.get(2),true);lib.sets.add(a);
+    Clip manual=lib.at(p.board.clips,0);
+    show(1);View handle=f.window.getChildAt(0);
+    send(handle,0,20,20);tick(ViewConfiguration.getLongPressTimeout()+200);
+    ListView picker=(ListView)f.window.getChildAt(1);
+    save(f.window,"picker");picker.getChildAt(1).performClick();idle();
+    assertSame(p.board.clips.get(5),lib.quickAt(p.board.clips,0));assertSame(manual,lib.at(p.board.clips,0));
+    assertNull(lib.quickAt(p.board.clips,2));assertEquals(0,app.mixer.total());
+    p.nav[1].performLongClick();idle();AlertDialog d=dialog();save(d.getWindow().getDecorView(),"set");d.dismiss();
+    show(0);f.showSlotSources();idle();
+    ((ListView)f.window.getChildAt(1)).getChildAt(0).performClick();idle();
+    assertSame(manual,lib.quickAt(p.board.clips,0));assertEquals(0,app.mixer.total());
+ }
+ @Test public void windowCycles()throws Exception{
+    android.content.res.Configuration config=p.getResources().getConfiguration();
+    int orientation=config.orientation;
+    try{
+       for(int i=0;i<55;i++){
+          show(i%3);View window=f.window;
+          assertTrue(window.isAttachedToWindow());
+          if(i%3==2){
+             View wheel=f.window.getChildAt(0);
+             send(wheel,0,15,20);tick(ViewConfiguration.getLongPressTimeout()+120);
+             send(wheel,MotionEvent.ACTION_POINTER_DOWN,20,20);
+             assertEquals(f.dp(50),f.pos.width);
+             send(wheel,0,15,20);tick(ViewConfiguration.getLongPressTimeout()+120);
+          }
+          config.orientation=i%2==0?1:2;f.configurationChanged();idle();
+          f.remove();f=null;idle();assertFalse(window.isAttachedToWindow());
+          if(i==4||i==54){
+             System.gc();Runtime rt=Runtime.getRuntime();
+             System.out.println("JVM heap after "+(i+1)+" cycles on API "+Build.VERSION.SDK_INT+" = "+(rt.totalMemory()-rt.freeMemory())/1048576+" MiB");
+          }
+       }
+    }finally{config.orientation=orientation;}
+    assertEquals(0,app.mixer.total());
+ }
+ @Test public void dimensions() throws Exception{
+    for(int width:new int[]{320,360,412}){
+        for(boolean land:new boolean[]{false,true}){
+            int w=land?720:width,h=land?width:720;
+            RuntimeEnvironment.setQualifiers("w"+w+"dp-h"+h+"dp-"+(land?"land":"port")+"-hdpi");
+            activity.recreate();p=activity.get();idle();
+            p.setMode(1);p.navigate(0);idle();
+            String key="size"+width+(land?"land":"port");
+            System.out.println("SIZE "+key+" "+p.root.getWidth()+" "+p.root.getHeight()+" "+p.list.getTop()+" "+p.stop.getRight());
+            assertEquals(5,p.nav.length);assertEquals(p.dp(90),p.list.getTop());
+            assertTrue(p.stop.getRight()<=p.root.getWidth());
+            assertTrue(p.stop.getWidth()>=p.dp(60));
+            assertTrue(p.list.getHeight()>p.dp(85));
+            save(p.root,key);
+            show(1);assertTrue(f.window.getChildAt(2).getRight()<=f.window.getWidth());
+            assertTrue(f.window.getChildAt(2).getWidth()>=f.dp(40));
+            f.remove();f=null;
+        }
+    }
+ }
+ @Test public void ringer() throws Exception {
+
+   Clip c=app.board.clips.get(0);
+   java.lang.reflect.Field focus=Studio.class.getDeclaredField("focus"),lock=Mixer.class.getDeclaredField("lock");
+   focus.setAccessible(true);lock.setAccessible(true);
+   synchronized(lock.get(app.mixer)){
+     app.play(c,false);
+     assertEquals(1,app.mixer.total());
+     AudioManager.OnAudioFocusChangeListener listener=(AudioManager.OnAudioFocusChangeListener)focus.get(app);
+     assertNotNull(listener);
+     listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT);
+     assertEquals(0,app.mixer.total());
+     listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN);
+     assertEquals(0,app.mixer.total());
+     for(int i=0;i<10;i++){
+       app.play(c,false);
+       listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS);
+       assertEquals(1,app.mixer.total());
+       app.sendBroadcast(new Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+       Shadows.shadowOf(Looper.getMainLooper()).idle();assertEquals(0,app.mixer.total());
+     }
+     app.audio.setMode(AudioManager.MODE_IN_COMMUNICATION);
+     app.play(c,false);assertEquals(1,app.mixer.total());assertNull(focus.get(app));
+     app.mixer.stopAll();
+   }
+
+ }
+ @Test public void permissionAndClose()throws Exception{
+    org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true);
+    app.overlay=true;
+    player.onStartCommand(new Intent(),0,1);idle();
+    assertSame(player,app.player);assertTrue(app.overlay);
+    org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false);
+    tick(1900);assertFalse(app.overlay);
+    org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true);
+    app.overlay=true;player.onStartCommand(new Intent(),0,2);idle();
+    assertTrue(app.overlay);
+    synchronized(mixerLock()){
+        app.play(app.board.clips.get(0),false);
+        assertEquals(1,app.mixer.total());
+        player.onStartCommand(new Intent("stop"),0,3);
+        assertEquals(0,app.mixer.total());assertTrue(app.overlay);
+        player.onStartCommand(new Intent("close"),0,4);
+        assertFalse(app.overlay);assertNull(app.player);
+    }
+    tick(2100);assertNull(app.player);
+ }
+ @Test public void beforeDebounce()throws Exception{
+    Clip c=app.board.clips.get(4);
+    c.name="До удаления";app.board.library.assign(3,c);app.schedule();
+    p.deleteClip(c);p.saveNow();awaitIO();
+    assertEquals(64,Board.load(app).clips.size());
+    Board backup=Board.previous(app);
+    assertEquals("До удаления",backup.library.at(backup.clips,3).name);
+    app.board.library.started(app.board.clips.get(0));app.save();awaitIO();
+    assertEquals(65,Board.previous(app).clips.size());
+    p.tools.backups();awaitIO();AlertDialog d=dialog();assertEquals(4,d.getListView().getCount());
+    save(d.getWindow().getDecorView(),"backup");d.dismiss();
+ }
+ @Test public void largeText()throws Exception{
+    RuntimeEnvironment.setQualifiers("w320dp-h640dp-port-hdpi");
+    RuntimeEnvironment.setFontScale(1.3f);
+    activity.recreate();p=activity.get();idle();
+    assertTrue(p.stop.getRight()<=p.root.getWidth());assertEquals(1,p.stop.getLineCount());
+    save(p.root,"large");
+    p.donations();idle();AlertDialog d=dialog();
+    save(d.getWindow().getDecorView(),"donationsLarge");d.dismiss();
  }
 }

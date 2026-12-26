@@ -44,11 +44,13 @@ final class Floating {
     private RadialPad ring;
     private LinearLayout miniKeys;
     private final String[] miniState=new String[SoundLibrary.CAPACITY];
+    private Board pickerBoard;
+    private int pickerX,pickerY;
     private static final int[] SECONDS={0,5,15,30,60};
     private final Runnable dim=()->{dimmed=true;opacity();};
     private final Runnable hide=this::hideIdle;
     private void hideIdle(){
-        if(!attached||ringOpen)return;
+        if(!attached||ringOpen||pickerBoard!=null)return;
         if(!small)toggle();
         else if(!docked&&location.getBoolean("dock",false))dock();
     }
@@ -61,7 +63,7 @@ final class Floating {
     }
     private void activity(boolean released){
         clearTimers();dimmed=false;opacity();
-        if(!attached||!released)return;
+        if(!attached||!released||pickerBoard!=null)return;
         if(location.getInt("fade",0)>0)app.ui.postDelayed(dim,3000);
         int delay=SECONDS[location.getInt("timeout",0)];
         if(delay>0&&(!small||(!docked&&location.getBoolean("dock",false))))app.ui.postDelayed(hide,delay*1000L);
@@ -83,6 +85,7 @@ final class Floating {
     void configurationChanged(){
         if(ring!=null)ring.cancel();
         boolean wasDocked=docked;
+        pickerBoard=null;
         docked=false;restore();build();resize();
         if(wasDocked)dock();
         activity(true);
@@ -112,6 +115,7 @@ final class Floating {
                 return result;
             }
         };
+        window.setMotionEventSplittingEnabled(false);
         window.setOrientation(LinearLayout.VERTICAL);window.setGravity(Gravity.CENTER_VERTICAL);
         window.setElevation(dp(6));
         window.setOnApplyWindowInsetsListener((v,insets)->insets);
@@ -138,20 +142,37 @@ final class Floating {
         return t;
     }
     private void drag(View v,boolean sizing){
+        drag(v,sizing,null);
+    }
+    private void drag(View v,boolean sizing,Runnable hold){
         int threshold=ViewConfiguration.get(ctx).getScaledTouchSlop();
+        if(hold!=null)v.setOnLongClickListener(view->{hold.run();return true;});
         v.setOnTouchListener(new View.OnTouchListener(){
             float startX,startY;
             int x,y,initialWidth,initialHeight;
-            boolean moving;
+            boolean pressed,moving,held;
+            final Runnable longPress=()->{
+                if(pressed&&!moving&&v.isAttachedToWindow()){
+                    held=true;
+                    v.setPressed(false);
+                    v.performLongClick();
+                }
+            };
             public boolean onTouch(View view,MotionEvent event){
                 int dx=Math.round(event.getRawX()-startX),dy=Math.round(event.getRawY()-startY);
                 switch(event.getActionMasked()){
                     case MotionEvent.ACTION_DOWN:
                         startX=event.getRawX();startY=event.getRawY();
                         x=pos.x;y=pos.y;initialWidth=pos.width;initialHeight=pos.height;
-                        moving=false;return true;
+                        pressed=true;moving=false;held=false;view.setPressed(!sizing);
+                        if(hold!=null)view.postDelayed(longPress,ViewConfiguration.getLongPressTimeout());
+                        return true;
                     case MotionEvent.ACTION_MOVE:
-                        if(Math.abs(dx)+Math.abs(dy)>threshold)moving=true;
+                        if(!pressed||held)return true;
+                        if(Math.abs(dx)+Math.abs(dy)>threshold){
+                            moving=true;
+                            view.setPressed(false);view.removeCallbacks(longPress);
+                        }
                         if(!moving||locked)return true;
                         if(sizing){
                             width=Math.max(dp(224),Math.min(boundW,initialWidth+dx));
@@ -162,6 +183,10 @@ final class Floating {
                         }
                         resize();return true;
                     case MotionEvent.ACTION_UP:
+                        view.setPressed(false);view.removeCallbacks(longPress);
+                        if(!pressed||held)return true;
+                        pressed=false;
+                        if(Math.abs(dx)+Math.abs(dy)>threshold)moving=true;
                         if(!moving&&!sizing){view.performClick();return true;}
                         if(locked)return true;
                         if(!sizing&&location.getBoolean("snap",true)){
@@ -175,7 +200,10 @@ final class Floating {
                         if(small){finishMove();return true;}
                         savePosition();return true;
                     case MotionEvent.ACTION_CANCEL:
-                        if(moving){pos.x=x;pos.y=y;if(sizing){width=initialWidth;height=initialHeight;}resize();}
+                    case MotionEvent.ACTION_POINTER_DOWN:
+                        view.setPressed(false);view.removeCallbacks(longPress);
+                        if(pressed&&moving&&!locked){pos.x=x;pos.y=y;if(sizing){width=initialWidth;height=initialHeight;}resize();}
+                        pressed=false;
                         return true;
                     default:return true;
                 }
@@ -193,7 +221,9 @@ final class Floating {
             Point point=new Point();wm.getDefaultDisplay().getSize(point);w=point.x;h=point.y-dp(24);
         }
         boundW=w=Math.max(1,w);boundH=h=Math.max(1,h);
-        if(ringOpen){
+        if(pickerBoard!=null){
+            pos.width=Math.min(w,dp(282));pos.height=Math.min(h,dp(300));
+        }else if(ringOpen){
             pos.width=pos.height=Math.min(dp(280),Math.min(w,h));
         }else if(small){
             pos.width=Math.min(w,dp(docked?20:50));pos.height=Math.min(h,dp(50));
@@ -205,12 +235,16 @@ final class Floating {
         }else{
             pos.width=Math.min(width,w);pos.height=Math.min(height,h);
         }
-        if(!small&&layout==0&&list!=null){
+        if(pickerBoard==null&&!small&&layout==0&&list!=null){
             int columns=columns();
             if(list.getNumColumns()!=columns)list.setNumColumns(columns);
         }
         pos.x=Math.max(0,Math.min(w-pos.width,pos.x));pos.y=Math.max(0,Math.min(h-pos.height,pos.y));
-        if(attached)try{wm.updateViewLayout(window,pos);}catch(RuntimeException denied){app.ui.post(()->app.setOverlay(false));}
+        if(attached)try{
+            wm.updateViewLayout(window,pos);
+        }catch(RuntimeException denied){
+            app.ui.post(()->{if(attached&&app.overlay)app.setOverlay(false);});
+        }
     }
     private int columns(){
         return actions?1:Math.max(2,Math.min(6,(pos.width-dp(10))/dp(72)));
@@ -222,6 +256,7 @@ final class Floating {
         clearTimers();
         if(attached)try{wm.removeViewImmediate(window);}catch(RuntimeException ignored){}
         attached=false;
+        if(ring!=null)ring.cancel();
     }
     private int ringX,ringY;
     void openRing(){
@@ -273,6 +308,7 @@ final class Floating {
         window.removeAllViews();window.setOrientation(LinearLayout.VERTICAL);ring=null;miniKeys=null;touch.reset();
         int padding=small?0:dp(6);window.setPadding(padding,padding,padding,padding);
         surface();
+        if(pickerBoard!=null){buildSourcePicker();return;}
         if(small){
             if(layout==2){
                 ring=new RadialPad(this,app);put(window,ring,MATCH,MATCH,0);
@@ -338,6 +374,12 @@ final class Floating {
                     return option;
                 }
                 Clip c=items.get(i);
+                if(c==null){
+                    TextView blank=key("—",CARD,()->{});
+                    blank.setLayoutParams(new AbsListView.LayoutParams(MATCH,dp(62)));
+                    blank.setEnabled(false);blank.setContentDescription("Слот "+(i+1)+" пуст");
+                    return blank;
+                }
                 return app.pads.pad(ctx,c,app.mixer.copies(c),true,()->press(c,false),()->press(c,true));
             }
         };
@@ -394,8 +436,9 @@ final class Floating {
     private void buildMini(){
         boolean vertical=vertical();
         window.setOrientation(vertical?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
-        header=key("⠿",0,this::toggle);header.setTextSize(20);header.setContentDescription("Переместить или свернуть");
-        drag(header,false);put(window,header,vertical?MATCH:36,vertical?36:MATCH,0);
+        header=key("⠿",0,this::toggle);header.setTextSize(20);
+        header.setContentDescription("Переместить или свернуть · удерживайте для смены источника");
+        drag(header,false,this::showSlotSources);put(window,header,vertical?MATCH:36,vertical?36:MATCH,0);
         miniKeys=box(vertical);
         FrameLayout scroll;
         if(vertical){
@@ -426,7 +469,7 @@ final class Floating {
         // Preserve touch targets when another clip starts or finishes.
         boolean progress=app.gestures.getBoolean("progress",true);
         for(int i=0;i<miniCount();i++){
-            Clip c=app.board.library.at(app.board.clips,i);
+            Clip c=app.board.library.quickAt(app.board.clips,i);
             int copies=c==null?0:app.mixer.copies(c);
             View old=miniKeys.getChildAt(i);
             String state=c==null?"":c.color+"/"+copies+"/"+progress;
@@ -434,8 +477,10 @@ final class Floating {
             miniState[i]=state;
             if(old!=null)miniKeys.removeViewAt(i);
             if(c==null){
-                TextView blank=key("＋"+(i+1),CARD,()->app.message("Назначьте слот в настройках приложения"));
-                blank.setTextColor(SUB);miniKeys.addView(blank,i,new LinearLayout.LayoutParams(dp(46),dp(46)));continue;
+                TextView blank=key("—",CARD,()->{});
+                blank.setTextColor(SUB);blank.setEnabled(false);
+                blank.setContentDescription("Слот "+(i+1)+" пуст");
+                miniKeys.addView(blank,i,new LinearLayout.LayoutParams(dp(46),dp(46)));continue;
             }
             FrameLayout cell=new FrameLayout(ctx);cell.setTag(c);
             GradientDrawable bg=shape(copies==0?CARD:SEL,9);
@@ -461,6 +506,10 @@ final class Floating {
         fitMini();
     }
     private void choose(int i){
+        if(i==4+app.board.library.sets.size()){
+            showSlotSources();
+            return;
+        }
         actions=false;
         if(i<=1){
             Clip clip=i==0?app.board.library.last(app.board.clips):app.board.library.random(items);
@@ -474,6 +523,54 @@ final class Floating {
         else if(i>=3&&i-3<app.board.library.sets.size())selected=app.board.library.sets.get(i-3);
         refresh();list.setSelection(0);
     }
+    void showSlotSources(){
+        if(small||pickerBoard!=null||app.board==null)return;
+        if(app.busy){app.message("Дождитесь окончания операции с библиотекой");return;}
+        if(app.readOnly){app.message("Сначала восстановите библиотеку");return;}
+        pickerBoard=app.board;pickerX=pos.x;pickerY=pos.y;
+        clearTimers();dimmed=false;opacity();
+        build();resize();
+    }
+    private void closeSlotSources(){
+        pickerBoard=null;pos.x=pickerX;pos.y=pickerY;
+        build();resize();activity(true);
+    }
+    private void buildSourcePicker(){
+        Board board=pickerBoard;
+        SoundLibrary library=board.library;
+        ArrayList<String> options=library.sources();
+        TextView back=key("‹  Источник быстрых слотов",EDGE,this::closeSlotSources);
+        back.setContentDescription("Назад · Источник быстрых слотов");
+        put(window,back,MATCH,40,0);
+        ListView sources=new ListView(ctx);
+        sources.setAdapter(new BaseAdapter(){
+            public int getCount(){return options.size();}
+            public String getItem(int position){return options.get(position);}
+            public long getItemId(int position){return position;}
+            public View getView(int position,View unused,ViewGroup parent){
+                String name=getItem(position);
+                boolean current=name.equals(library.sourceSet()==null?"":library.slotSet);
+                TextView row=key((current?"✓  ":"")+SoundLibrary.sourceLabel(name),current?SEL:CARD,()->{
+                    if(app.board!=board||app.busy||app.readOnly)return;
+                    if(!library.selectSource(name)){closeSlotSources();return;}
+                    if(layout==0){
+                        actions=false;recent=false;selected=null;quick=true;
+                    }
+                    closeSlotSources();
+                    app.schedule();app.updateControls();
+                });
+                row.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(10),0,dp(10),0);
+                row.setSingleLine(false);row.setMaxLines(2);row.setMinHeight(dp(44));
+                return row;
+            }
+        });
+        put(window,sources,MATCH,0,1);
+        stop=key("■  Стоп",RED,this::stopAll);
+        stop.setContentDescription("Стоп все");
+        put(window,stop,MATCH,36,0);
+        refresh();
+    }
     void volume(int delta){
         int value=Math.max(0,Math.min(100,Math.round(app.board.master*100)+delta));
         app.board.master=value/100f;
@@ -484,6 +581,10 @@ final class Floating {
         int count=app.mixer.total();
         locked=location.getBoolean("locked",false);
         opacity();
+        if(pickerBoard!=null){
+            if(pickerBoard!=app.board||app.busy||app.readOnly){closeSlotSources();return;}
+            stop.setAlpha(count>0?1:.64f);return;
+        }
         if(small){
             if(ring!=null)ring.invalidate();
             else header.setText(docked?"⋮":count>0?"♫ "+count:"♫");
@@ -496,7 +597,7 @@ final class Floating {
         lockButton.setContentDescription(locked?"Разблокировать панель":"Зафиксировать панель");
         SoundLibrary library=app.board.library;
         if(selected!=null&&!library.sets.contains(selected))selected=null;
-        String title=actions?"Действия":quick?"Быстрые слоты":recent?"История":selected!=null?selected.name:app.appName;
+        String title=actions?"Действия":quick?library.sourceLabel():recent?"История":selected!=null?selected.name:app.appName;
         header.setText("⠿  "+title+"  "+Math.round(app.board.master*100)+"%");
         more.setText(actions?"‹":"⋯");
         more.setContentDescription(actions?"К звукам":"Быстрые действия и наборы");
@@ -508,10 +609,7 @@ final class Floating {
         items.clear();
         if(selected!=null)items.addAll(SoundLibrary.resolve(app.board.clips,selected.ids));
         else if(quick){
-            for(int i=0;i<SoundLibrary.QUICK;i++){
-                Clip c=library.at(app.board.clips,i);
-                if(c!=null)items.add(c);
-            }
+            for(int i=0;i<SoundLibrary.QUICK;i++)items.add(library.quickAt(app.board.clips,i));
         }
         else if(recent)items.addAll(SoundLibrary.resolve(app.board.clips,library.history));
         else{
@@ -523,12 +621,15 @@ final class Floating {
         if(actions){
             Clip last=library.last(app.board.clips);
             choices.add(last==null?"Повторить последний":"Повторить · "+last.name);
-            choices.add("Случайный звук · "+items.size());
+            int playable=0;
+            for(Clip c:items)if(c!=null)playable++;
+            choices.add("Случайный звук · "+playable);
             choices.add("История · "+library.history.size());
             for(SoundLibrary.SoundSet set:library.sets)choices.add("Набор · "+set.name);
             choices.add("Быстрые слоты");
+            choices.add("Источник быстрых слотов…");
         }
-        empty.setText(quick?"Назначьте звуки в приложении":recent?"История пока пуста":selected!=null?"В наборе нет звуков":
+        empty.setText(quick?(library.sourceSet()==null?"Назначьте звуки в приложении":"В наборе нет звуков"):recent?"История пока пуста":selected!=null?"В наборе нет звуков":
                 tab==1?"Отметьте звуки звёздочкой":"Нет звуков");
         adapter.notifyDataSetChanged();
     }

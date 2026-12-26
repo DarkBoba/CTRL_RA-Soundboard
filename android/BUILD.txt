@@ -1,9 +1,9 @@
-﻿Исходные файлы версии 0.16.0
+﻿Исходные файлы версии 0.20.0
 app/src/main/AndroidManifest.xml содержит настройки Android.
 app/src/main/java/com/ctrlra/soundboard/live/Panel.java содержит экран приложения, разрешённые переходы и работу с документами.
 app/src/main/java/com/ctrlra/soundboard/live/ShareProvider.java выдаёт временный доступ к одному выбранному WAV.
 app/src/main/assets/stock.json — индекс звуков. В каталоге stock находятся WAV и PNG для 65 встроенных записей.
-Mixer.java смешивает PCM и передаёт поток в Android AudioTrack. Clip.java описывает одну запись. Board.java отвечает за чтение и запись библиотеки. Editor.java и Importer.java реализуют редактор и обработку файлов.
+Mixer.java смешивает PCM и передаёт поток в Android AudioTrack. Clip.java описывает одну запись. Board.java отвечает за чтение, запись и локальное восстановление библиотеки. LibraryTools.java реализует предварительную проверку импорта, управление копиями и диагностику. Editor.java и Importer.java реализуют редактор и обработку файлов.
 Studio.java хранит общую библиотеку и аудиосеанс. Player.java управляет foreground service типа mediaPlayback и уведомлением. Floating.java создаёт перетаскиваемое окно TYPE_APPLICATION_OVERLAY по запросу пользователя. Mixer.java устанавливает выход AudioTrack, проверяет фактический маршрут при воспроизведении. Pads.java отвечает за обложки, сетки и частые звуки.
 TouchControls.java обрабатывает касания и свайпы. ControlsMenu.java настраивает жесты, слоты и панель. RadialPad.java отвечает за круговой выбор.
 SoundLibrary.java хранит слоты, состав наборов и историю. LibraryMenu.java реализует меню, CardOrder.java отвечает за перетаскивание и сортировку. Board.java записывает наборы и метки в локальные данные и JSON.

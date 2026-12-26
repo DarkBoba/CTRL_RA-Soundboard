@@ -16,12 +16,15 @@ public final class Player extends Service {
     private NotificationManager notifications;
     private String previous="";
     private boolean started;
+    private int lastId;
     private final Runnable idle=()->{
-        if(!app.overlay&&(!app.background||app.mixer.total()==0))stopSelf();
+        // An immediately following manual launch must be able to start a new service.
+        if(started&&!app.overlay&&(!app.background||app.mixer.total()==0)&&stopSelfResult(lastId))
+            detach();
     };
     private final Runnable checkPermission=new Runnable(){
         public void run(){
-            if(!app.overlay)return;
+            if(!started||!app.overlay||app.player!=Player.this)return;
             if(!Settings.canDrawOverlays(Player.this))app.setOverlay(false);
             else app.ui.postDelayed(this,1800);
         }
@@ -31,8 +34,6 @@ public final class Player extends Service {
         super.onCreate();
         app=(Studio)getApplication();
         notifications=getSystemService(NotificationManager.class);
-        NotificationChannel c=new NotificationChannel(CHANNEL,"Плеер и панель",NotificationManager.IMPORTANCE_LOW);
-        c.setShowBadge(false);notifications.createNotificationChannel(c);
     }
     private PendingIntent command(String action){
         return PendingIntent.getService(this,0,new Intent(this,Player.class).setAction(action),PendingIntent.FLAG_IMMUTABLE);
@@ -40,6 +41,7 @@ public final class Player extends Service {
     private Notification notification(String status){
         Intent open=new Intent(this,Panel.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
         int icon=getResources().getIdentifier("wave","drawable",getPackageName());
+        if(icon==0)icon=android.R.drawable.ic_media_play;
         return new Notification.Builder(this,CHANNEL).setSmallIcon(icon)
             .setContentTitle(app.appName).setContentText(status)
             .setOnlyAlertOnce(true).setShowWhen(false).setOngoing(true)
@@ -49,27 +51,42 @@ public final class Player extends Service {
             .build();
     }
     @Override public int onStartCommand(Intent intent,int flags,int id){
-        app.pending=false;
-        try{
-            startForeground(ID,notification("Плеер"),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        }catch(RuntimeException failure){
-            app.unavailable();stopSelf();return START_NOT_STICKY;
-        }
-        started=true;app.player=this;previous="";
+        app.pending=false;lastId=id;
         String action=intent==null?null:intent.getAction();
+        // Always honor a stop before doing anything that might fail, including
+        // posting notifications when runtime permission has changed.
         if("close".equals(action)){end();return START_NOT_STICKY;}
         if("stop".equals(action))app.mixer.stopAll();
+        if(!started)try{
+            NotificationChannel c=new NotificationChannel(CHANNEL,"Плеер и панель",NotificationManager.IMPORTANCE_LOW);
+            c.setShowBadge(false);notifications.createNotificationChannel(c);
+            startForeground(ID,notification("Плеер"),ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        }catch(RuntimeException failure){
+            app.unavailable();stopSelf(id);return START_NOT_STICKY;
+        }
+        started=true;app.player=this;previous="";
         update();
         return START_NOT_STICKY;
     }
+    private void removeWindow(){
+        app.ui.removeCallbacks(checkPermission);
+        if(floating!=null){floating.remove();floating=null;}
+    }
+    private void detach(){
+        started=false;
+        app.ui.removeCallbacks(idle);
+        removeWindow();
+        if(app.player==this)app.player=null;
+        stopForeground(STOP_FOREGROUND_REMOVE);
+    }
     void end(){
         app.overlay=false;
+        detach();
         app.mixer.stopAll();app.updateControls();
         stopSelf();
     }
     void resetWindow(){
-        if(floating!=null){floating.remove();floating=null;}
-        app.ui.removeCallbacks(checkPermission);
+        removeWindow();
         update();
     }
     void update(){
@@ -86,17 +103,15 @@ public final class Player extends Service {
                 app.message("Не удалось открыть панель. Проверьте разрешение поверх других приложений.");
             }
         }
-        if(!app.overlay&&floating!=null){
-            app.ui.removeCallbacks(checkPermission);
-            floating.remove();floating=null;
-        }
+        if(!app.overlay&&floating!=null)removeWindow();
         if(floating!=null)floating.refresh();
         if(app.panel!=null)app.panel.liveStatus();
         int n=app.mixer.total();
         String status=(n>0?"Играет: "+n:"Панель") + "   ·   "+app.routeName();
         if(!status.equals(previous)){
             previous=status;
-            notifications.notify(ID,notification(status));
+            try{notifications.notify(ID,notification(status));}
+            catch(SecurityException denied){/* In-app controls stay usable without notifications. */}
         }
         if(!app.overlay&&(!app.background||n==0))app.ui.postDelayed(idle,500);
     }
@@ -106,15 +121,13 @@ public final class Player extends Service {
     }
     @Override public void onTaskRemoved(Intent intent){end();}
     @Override public void onDestroy(){
-        started=false;
-        app.ui.removeCallbacks(idle);app.ui.removeCallbacks(checkPermission);
-        if(floating!=null)floating.remove();
-        if(app.player==this){
-            app.player=null;app.overlay=false;
+        boolean active=app.player==this;
+        if(started)detach();
+        if(active){
+            app.overlay=false;
             if(app.panel==null||!app.panel.visible)app.mixer.stopAll();
             app.updateControls();
         }
-        stopForeground(STOP_FOREGROUND_REMOVE);
         super.onDestroy();
     }
 }

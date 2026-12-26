@@ -13,6 +13,7 @@ final class RadialPad extends View {
     private final TextPaint paint=new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect=new RectF();
     private final int[] origin=new int[2];
+    private final Clip[] slots=new Clip[SoundLibrary.QUICK];
     private final int slop;
     private float downX,downY;
     private int startX,startY,selected=-1;
@@ -27,7 +28,9 @@ final class RadialPad extends View {
         paint.setTextAlign(Paint.Align.CENTER);paint.setTypeface(Typeface.DEFAULT_BOLD);
     }
     private void expand(){
-        if(!pressed||moving||!isAttachedToWindow())return;
+        Board board=app.board;
+        if(!pressed||moving||!isAttachedToWindow()||board==null||app.busy)return;
+        for(int i=0;i<slots.length;i++)slots[i]=board.library.quickAt(board.clips,i);
         open=true;selected=-1;
         host.openRing();invalidate();
         TouchControls.feedback(app,this);
@@ -42,10 +45,10 @@ final class RadialPad extends View {
         int next=sector(e.getRawX()-origin[0]-getWidth()/2f,e.getRawY()-origin[1]-getHeight()/2f,Math.min(getWidth(),getHeight()));
         if(next!=selected){selected=next;invalidate();}
     }
-    private Clip slot(int i){return app.board.library.at(app.board.clips,i);}
+    private Clip slot(int i){return i>=0&&i<slots.length?slots[i]:null;}
     void cancel(){
         removeCallbacks(expand);pressed=false;
-        if(open){open=false;host.closeRing();invalidate();}
+        if(open){open=false;java.util.Arrays.fill(slots,null);host.closeRing();invalidate();}
     }
     @Override protected void onDetachedFromWindow(){
         removeCallbacks(expand);pressed=false;super.onDetachedFromWindow();
@@ -78,7 +81,7 @@ final class RadialPad extends View {
                 return true;
             case MotionEvent.ACTION_CANCEL:
             case MotionEvent.ACTION_POINTER_DOWN:
-                if(pressed&&!open){host.pos.x=startX;host.pos.y=startY;host.resize();}
+                if(pressed&&moving&&!open&&!host.locked){host.pos.x=startX;host.pos.y=startY;host.resize();}
                 cancel();return true;
             default:return true;
         }

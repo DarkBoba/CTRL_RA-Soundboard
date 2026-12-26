@@ -16,7 +16,7 @@ import java.util.function.Consumer;
 /** Main-thread controls. The audio thread owns AudioTrack. Cursor snapshots are taken under the mixer lock. */
 final class Mixer {
     private static final int RATE = 44100, BLOCK = 256, HEADER = 44, MAX_COPIES = 16;
-    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Consumer<Runnable> main;
     private final Runnable changed;
     private final Consumer<Clip> started;
     private final Consumer<String> error;
@@ -28,11 +28,20 @@ final class Mixer {
     private int generation;
     private AudioDeviceInfo requested;
     volatile String actual="";
+    private volatile int routeType;
+    private volatile int routeId;
+    int actualType(){return routeType;}
+    int actualId(){return routeId;}
+    private void resetRoute(){actual="";routeType=0;routeId=0;}
+    private void invalidate(){
+        generation++;
+        resetRoute();
+    }
 
     void route(AudioDeviceInfo device){
         synchronized(lock){
             if(requested!=device){
-                requested=device; generation++; actual="";
+                requested=device; invalidate();
             }
         }
     }
@@ -44,10 +53,16 @@ final class Mixer {
     }
 
     Mixer(Runnable onChanged, Consumer<String> error, Consumer<Clip> started) {
+        this(onChanged,error,started,new Handler(Looper.getMainLooper())::post);
+        new Thread(this::run, "CTRL_RA audio").start();
+    }
+
+    // Host tests drive the same command queue without a physical AudioTrack.
+    Mixer(Runnable onChanged, Consumer<String> error, Consumer<Clip> started, Consumer<Runnable> main) {
+        this.main=main;
         this.started=started;
         this.changed = onChanged;
         this.error = error;
-        new Thread(this::run, "CTRL_RA audio").start();
     }
 
     private static float clamp(float value, float min, float max) {
@@ -85,7 +100,7 @@ final class Mixer {
         float volume, speed;
         boolean loop;
         double position;
-        boolean rendered, started;
+        boolean rendered, started, cancelled;
         int tail = -1;
 
         Voice(Clip clip) {
@@ -179,30 +194,45 @@ final class Mixer {
             error.accept("Уже играют 16 копий этого звука.");
             return;
         }
-        if (!multi) stopAll();
         synchronized (lock) {
+            if (!multi && !voices.isEmpty()) cancelVoices();
             Voice v = new Voice(clip);
             update(v);
             voices.add(v);
             lock.notifyAll();
         }
+        // Enable Stop immediately, even during cold start or route negotiation.
+        changed.run();
     }
 
     void stop(Clip clip) {
         synchronized (lock) {
-            if (!voices.removeIf(v -> v.clip == clip)) return;
-            if (voices.isEmpty()) generation++;
+            boolean removed=false;
+            for(int i=voices.size()-1;i>=0;i--){
+                if(voices.get(i).clip==clip){
+                    voices.remove(i).cancelled=true;
+                    removed=true;
+                }
+            }
+            if(!removed)return;
+            if(voices.isEmpty())invalidate();
         }
         changed.run();
     }
 
+    private void cancelVoices(){
+        for(Voice voice:voices)voice.cancelled=true;
+        voices.clear();
+        invalidate();
+    }
+
     void stopAll() {
         synchronized (lock) {
-            if (voices.isEmpty()) return;
-            voices.clear();
-            generation++;
+            // Cancel even callbacks queued just after the final block was rendered.
+            cancelVoices();
         }
-        changed.run();
+        // A pending completion may have been cancelled above. Clear the UI and focus too.
+        if(!closed)changed.run();
     }
 
     void close() {
@@ -231,53 +261,78 @@ final class Mixer {
                 .build();
     }
 
+    private boolean current(int session) {
+        synchronized(lock){return !closed&&session==generation;}
+    }
+
+    private void postChange(int session){
+        main.accept(()->{if(current(session))changed.run();});
+    }
+
+    private void postStarted(Voice voice,int session){
+        main.accept(()->{
+            if(!current(session)||voice.cancelled)return;
+            if(voice.clip.count<Integer.MAX_VALUE)voice.clip.count++;
+            started.accept(voice.clip);
+            changed.run();
+        });
+    }
+
+    private void fail(int session, RuntimeException failure){
+        final int failed;
+        synchronized(lock){
+            // Opening an output or writing may fail after Stop and a new Play.
+            if(closed||session!=generation)return;
+            cancelVoices();
+            failed=generation;
+        }
+        main.accept(()->{
+            if(!current(failed)||total()!=0)return;
+            changed.run();
+            error.accept(failure instanceof RouteException
+                ? "Выход изменился или недоступен. Звуки остановлены. Проверьте устройство вывода."
+                : "Не удалось воспроизвести звук. Проверьте устройство вывода.");
+        });
+    }
+
     private void run() {
-        Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
+        try{Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);}catch(SecurityException ignored){}
         while (true) {
             AudioTrack track = null;
+            int session=0;
             try {
-                synchronized (lock) {
-                    while (voices.isEmpty() && !closed) lock.wait();
-                    if (closed) return;
-                }
-                track = open();
                 do {
-                    stream(track);
                     synchronized (lock) {
-                        if (voices.isEmpty() && !closed) lock.wait(2000);
-                        if (closed || voices.isEmpty()) break;
+                        if(track==null)while(voices.isEmpty()&&!closed)lock.wait();
+                        else if(voices.isEmpty()&&!closed)lock.wait(2000);
+                        if(closed)return;
+                        if(voices.isEmpty())break;
+                        session=generation;
                     }
+                    if(track==null)track=open();
+                    stream(track,session);
                 } while (true);
             } catch (InterruptedException interrupted) {
                 return;
             } catch (RuntimeException failure) {
-                synchronized (lock) {
-                    if (closed) return;
-                    voices.clear();
-                    generation++;
-                }
-                main.post(() -> {
-                    if (!closed) {
-                        changed.run();
-                        error.accept(failure instanceof RouteException
-                            ? "Android не выбрал указанный выход. Воспроизведение остановлено. Выберите другой выход или Авто."
-                            : "Не удалось воспроизвести звук. Проверьте устройство вывода.");
-                    }
-                });
+                fail(session,failure);
             } finally {
-                if (track != null) track.release();
+                if(track!=null)try{track.release();}catch(RuntimeException ignored){}
             }
         }
     }
 
-    private void stream(AudioTrack track) throws InterruptedException {
+    private void stream(AudioTrack track,int session) throws InterruptedException {
         float[] sum = new float[BLOCK * 2];
         short[] out = new short[sum.length];
         int bufferFrames = track.getBufferSizeInFrames();
-        int session;
         AudioDeviceInfo device;
-        synchronized (lock) { session = generation; device=requested; actual=""; }
-        if(!track.setPreferredDevice(device) && device!=null)throw new RouteException();
+        synchronized (lock) {
+            if(closed||session!=generation||voices.isEmpty())return;
+            device=requested;
+            resetRoute();
+        }
+        if(!track.setPreferredDevice(device)&&(device!=null||track.getPreferredDevice()!=null))throw new RouteException();
         track.play();
         // Prime the route with silence before sending a clip to an explicit output.
         if(device!=null){
@@ -297,8 +352,12 @@ final class Mixer {
                     if(closed||session!=generation||voices.isEmpty())break;
                     if(device!=null&&(active==null||!matches(device,active)))throw new RouteException();
                     if(active!=null){
-                        String next=Studio.name(active);
-                        if(!actual.equals(next)){actual=next;main.post(changed);}
+                        if(device==null&&routeId!=0&&active.getId()!=routeId&&Studio.headset(routeType))
+                            throw new RouteException();
+                        if(active.getId()!=routeId){
+                            routeId=active.getId();routeType=active.getType();
+                            actual=Studio.name(active);postChange(session);
+                        }
                     }
                 }
             }
@@ -312,16 +371,18 @@ final class Mixer {
             }
             int offset = 0, stalls = 0;
             while (offset < out.length) {
-                int n = track.write(out, offset, out.length - offset, AudioTrack.WRITE_NON_BLOCKING);
+                int n;
+                synchronized(lock){
+                    // Serialize the last admission check with Stop. Never block waiting for space.
+                    if(closed||session!=generation)break;
+                    n=track.write(out,offset,out.length-offset,AudioTrack.WRITE_NON_BLOCKING);
+                }
                 if (n < 0) throw new IllegalStateException();
                 if (n == 0) {
-                    if (++stalls > 1000) throw new IllegalStateException();
+                    if (++stalls > 250) throw new IllegalStateException();
                     Thread.sleep(2);
-                }
+                }else stalls=0;
                 offset += n;
-                synchronized (lock) {
-                    if (closed || session != generation) break;
-                }
             }
             synchronized (lock) {
                 if (closed || session != generation) break;
@@ -329,17 +390,12 @@ final class Mixer {
                     Voice v = voices.get(i);
                     if (!v.started && v.rendered) {
                         v.started = true;
-                        main.post(() -> {
-                            if (!closed) {
-                                if(v.clip.count<Integer.MAX_VALUE)v.clip.count++;
-                                started.accept(v.clip);
-                                changed.run();
-                            }
-                        });
+                        postStarted(v,session);
                     }
                     if (v.tail == 0) {
                         voices.remove(i--);
-                        main.post(() -> { if (!closed) changed.run(); });
+                        if(voices.isEmpty())resetRoute();
+                        postChange(session);
                     }
                 }
             }

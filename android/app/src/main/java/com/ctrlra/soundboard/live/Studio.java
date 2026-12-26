@@ -7,6 +7,7 @@ import android.os.*;
 import android.widget.Toast;
 import java.util.concurrent.*;
 import java.util.ArrayList;
+import java.io.IOException;
 
 /** One board, one audio thread, no Activity ownership of the player. Main-thread state. */
 public final class Studio extends Application {
@@ -40,24 +41,114 @@ public final class Studio extends Application {
         });
         audio.registerAudioDeviceCallback(new AudioDeviceCallback(){
             @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] gone){
-                if(output==null)return;
-                for(AudioDeviceInfo d:gone)if(d.getId()==output.getId()){
-                    mixer.stopAll();
-                    route(null);
-                    message("Выход отключён. Звуки остановлены, выбор сброшен.");
-                    break;
+                for(AudioDeviceInfo d:gone){
+                    if(!d.isSink())continue;
+                    if(output!=null&&d.getId()==output.getId()){
+                        mixer.stopAll();
+                        route(null);
+                        message("Выход отключён. Звуки остановлены, выбор сброшен.");
+                        break;
+                    }
+                    if(output==null&&mixer.total()>0&&(d.getId()==mixer.actualId()
+                            ||mixer.actualId()==0&&headset(d.getType()))){
+                        lostHeadset();break;
+                    }
                 }
             }
         },ui);
+        BroadcastReceiver noisy=new BroadcastReceiver(){
+            @Override public void onReceive(Context context,Intent intent){
+                if(AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())
+                        &&(output==null||headset(output.getType())))lostHeadset();
+            }
+        };
+        IntentFilter filter=new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        if(Build.VERSION.SDK_INT>=33)registerReceiver(noisy,filter,Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(noisy,filter);
+        if(Build.VERSION.SDK_INT>=31)watchCalls();
+    }
+    private boolean inConversation;
+    private void watchCalls(){
+        try{
+            audio.addOnModeChangedListener(getMainExecutor(),ignored->{
+                if(mixer.total()==0)return;
+                int mode=audio.getMode();
+                if(mode==AudioManager.MODE_RINGTONE||mode==AudioManager.MODE_IN_CALL
+                        ||inConversation!=(mode==AudioManager.MODE_IN_COMMUNICATION))mixer.stopAll();
+            });
+        }catch(RuntimeException unsupported){/* Older vendor services still send focus losses. */}
+    }
+    private void lostHeadset(){
+        if(mixer.total()==0)return;
+        mixer.stopAll();
+        message("Аудиовыход отключён. Для продолжения снова нажмите на звук.");
+    }
+
+    // One listener per focus request. A delayed loss from a retired session is harmless.
+    private Focus focus;
+    private final class Focus implements AudioManager.OnAudioFocusChangeListener {
+        final AudioFocusRequest request=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setWillPauseWhenDucked(true).setOnAudioFocusChangeListener(this,ui).build();
+        @Override public void onAudioFocusChange(int change){
+            if(focus==this&&change<0){
+                mixer.stopAll();
+                releaseFocus();
+            }
+            // Never replay effects on AUDIOFOCUS_GAIN.
+        }
+    }
+    private void releaseFocus(){
+        Focus previous=focus;focus=null;
+        if(previous!=null)try{audio.abandonAudioFocusRequest(previous.request);}
+        catch(RuntimeException ignored){}
+    }
+    private boolean allowPlayback(){
+        try{
+            int mode=audio.getMode();
+            // Do not request focus, change communication mode or redirect the call.
+            inConversation=mode==AudioManager.MODE_IN_COMMUNICATION;
+            if(inConversation){releaseFocus();return true;}
+            if(mode==AudioManager.MODE_IN_CALL||mode==AudioManager.MODE_RINGTONE)return false;
+            if(focus!=null)return true;
+            Focus next=new Focus();
+            if(audio.requestAudioFocus(next.request)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED)return false;
+            focus=next;
+            return true;
+        }catch(RuntimeException unavailable){return false;}
     }
     void message(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
+
+    // On the main thread take the pre-edit image before the mutation, even when
+    // earlier user changes have not yet reached the debounced writer.
+    private Board checkpointOwner, before;
+    void checkpoint(){
+        if(board==null||readOnly||busy)return;
+        checkpointOwner=board;
+        before=board.snapshot();
+    }
+    // Access the retry state only on the serial IO executor. Routine history saves
+    // cannot silently downgrade an unsuccessful checkpoint to an ordinary save.
+    private Board retryOwner,retryBefore,retryAfter;
+    void flushPending(Board owner) throws IOException {
+        if(retryOwner!=owner||retryAfter==null)return;
+        if(retryBefore!=null){
+            retryBefore.save(this);
+            retryAfter.saveCheckpoint(this);
+        }else retryAfter.save(this);
+        retryOwner=retryBefore=retryAfter=null;
+    }
     void save(){
         ui.removeCallbacks(saveLater);
         if(board==null||readOnly||busy)return;
-        Board snapshot=board.snapshot();
+        Board owner=board,snapshot=owner.snapshot(),prior=checkpointOwner==owner?before:null;
+        checkpointOwner=before=null;
         io.execute(()->{
-            try{snapshot.save(this);}
-            catch(Exception e){ui.post(()->message("Проверьте свободное место. Изменения не сохранены."));}
+            if(owner!=retryOwner||prior!=null)retryBefore=prior;
+            retryOwner=owner;retryAfter=snapshot;
+            try{flushPending(owner);}
+            catch(Exception|OutOfMemoryError e){ui.post(()->message("Проверьте свободное место. Изменения не сохранены."));}
         });
     }
     void schedule(){
@@ -65,6 +156,7 @@ public final class Studio extends Application {
         ui.postDelayed(saveLater,450);
     }
     void changed(){
+        if(mixer.total()==0)releaseFocus();
         if(board==null)return;
         if(panel!=null)panel.mixChanged();
         else schedule();
@@ -77,7 +169,12 @@ public final class Studio extends Application {
     boolean keepPlaying(){return background||overlay;}
     void play(Clip c,boolean stack){
         if(busy||board==null||!board.clips.contains(c))return;
+        if((stack||mixer.copies(c)==0)&&!allowPlayback()){
+            message("Звук временно недоступен. Повторите запуск после звонка или смены аудиовыхода.");
+            return;
+        }
         mixer.play(c,stack);
+        if(mixer.total()==0)releaseFocus();
         ensurePlayer();
     }
     boolean restart(Clip c){
@@ -85,7 +182,7 @@ public final class Studio extends Application {
         if(busy||board==null||!board.clips.contains(c))return false;
         mixer.stop(c);
         play(c,false);
-        return true;
+        return mixer.copies(c)>0;
     }
     void ensurePlayer(){
         if(player!=null){player.update();return;}
@@ -113,6 +210,7 @@ public final class Studio extends Application {
         ensurePlayer();updateControls();
     }
     void pin(Clip c){
+        if(readOnly){message("Сначала восстановите библиотеку");return;}
         if(editLocked()){message("Включена защита от изменений");return;}
         if(busy||!board.clips.contains(c))return;
         c.pinned=!c.pinned;
@@ -154,10 +252,26 @@ public final class Studio extends Application {
         }
         return devices;
     }
-    static String name(AudioDeviceInfo d){
-        if(d==null)return "Авто";
+    static boolean headset(int type){
+        switch(type){
+            case AudioDeviceInfo.TYPE_WIRED_HEADSET:
+            case AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
+            case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
+            case AudioDeviceInfo.TYPE_BLUETOOTH_SCO:
+            case AudioDeviceInfo.TYPE_BLE_HEADSET:
+            case AudioDeviceInfo.TYPE_BLE_SPEAKER:
+            case AudioDeviceInfo.TYPE_HEARING_AID:
+            case AudioDeviceInfo.TYPE_USB_HEADSET:
+            case AudioDeviceInfo.TYPE_USB_DEVICE:
+            case AudioDeviceInfo.TYPE_USB_ACCESSORY:return true;
+            default:return false;
+        }
+    }
+    static String typeName(int type){
         String prefix;
-        switch(d.getType()){
+        switch(type){
+            case 0:return "Неизвестен";
+            case AudioDeviceInfo.TYPE_HEARING_AID:return "Слуховой аппарат";
             case AudioDeviceInfo.TYPE_BUILTIN_SPEAKER:return "Динамик телефона";
             case AudioDeviceInfo.TYPE_BUILTIN_SPEAKER_SAFE:return "Защищённый динамик";
             case AudioDeviceInfo.TYPE_WIRED_HEADSET:return "Проводная гарнитура";
@@ -169,6 +283,13 @@ public final class Studio extends Application {
             case AudioDeviceInfo.TYPE_USB_ACCESSORY:prefix="USB";break;
             default:prefix="Аудиовыход";
         }
-        return prefix+" · "+d.getProductName();
+        return prefix;
+    }
+    static String name(AudioDeviceInfo d){
+        if(d==null)return "Авто";
+        String prefix=typeName(d.getType());
+        if(prefix.startsWith("Bluetooth")||prefix.equals("USB")||prefix.equals("Аудиовыход"))
+            return prefix+" · "+d.getProductName();
+        return prefix;
     }
 }

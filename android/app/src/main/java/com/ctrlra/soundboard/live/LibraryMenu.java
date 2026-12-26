@@ -25,6 +25,12 @@ final class LibraryMenu {
         host.refresh(false);
         host.schedule();
     }
+    private boolean canEdit(){
+        if(host.isDestroyed()||host.studio.board!=board)return false;
+        if(host.studio.busy){host.info("Дождитесь окончания операции с библиотекой");return false;}
+        if(host.studio.readOnly){host.info("Сначала восстановите библиотеку");return false;}
+        return !host.blocked();
+    }
     private void replay(Clip clip){
         if(host.studio.restart(clip))TouchControls.feedback(host.studio,host.root);
     }
@@ -54,10 +60,13 @@ final class LibraryMenu {
         AlertDialog.Builder history=dialog("История · сначала новые").setItems(names,(d,i)->replay(recent.get(i)));
         if(!host.studio.editLocked())history.setNeutralButton("Очистить",(d,n)->dialog("Очистить историю запусков?")
                 .setMessage("Счётчики во вкладке «Частые» сохранятся.")
-                .setPositiveButton("Очистить",(q,j)->{library.history.clear();changed();}).show());
+                .setPositiveButton("Очистить",(q,j)->{
+                    if(canEdit()){library.history.clear();changed();}
+                }).show());
         history.show();
     }
     void color(Clip clip){
+        if(!canEdit())return;
         CharSequence[] names=new CharSequence[SoundLibrary.colors.length];
         names[0]=SoundLibrary.colorNames[0];
         for(int i=1;i<names.length;i++){
@@ -66,7 +75,8 @@ final class LibraryMenu {
             names[i]=title;
         }
         dialog("Цвет метки").setSingleChoiceItems(names,clip.color,(d,i)->{
-            clip.color=i;d.dismiss();changed();
+            if(canEdit()&&board.clips.contains(clip)){clip.color=i;changed();}
+            d.dismiss();
         }).show();
     }
     void sets(){
@@ -78,7 +88,7 @@ final class LibraryMenu {
             names[i+1]=s.name+"  ·  "+s.ids.size();
         }
         AlertDialog.Builder b=dialog("Мои наборы").setItems(names,(d,i)->{
-            if(i==0){if(!host.blocked())name(null,null);}
+            if(i==0){name(null,null);}
             else host.openSet(choices.get(i-1));
         });
         if(!choices.isEmpty())b.setNeutralButton("Управление",(d,n)->{
@@ -89,7 +99,7 @@ final class LibraryMenu {
         b.show();
     }
     void manage(SoundSet set){
-        if(host.blocked())return;
+        if(!canEdit()||!library.sets.contains(set))return;
         dialog(set.name).setItems(new String[]{"Выбрать звуки","Изменить порядок","Переименовать","Удалить набор"},(d,i)->{
             switch(i){
                 case 0:members(set);break;
@@ -98,7 +108,9 @@ final class LibraryMenu {
                 case 3:dialog("Удалить набор «"+set.name+"»?")
                     .setMessage("Все звуки останутся в библиотеке.")
                     .setPositiveButton("Удалить",(q,j)->{
-                        library.sets.remove(set);
+                        if(!canEdit()||!library.sets.contains(set))return;
+                        host.studio.checkpoint();
+                        library.removeSet(set);
                         if(host.activeSet==set)host.navigate(0);
                         changed();
                     }).show();break;
@@ -106,6 +118,7 @@ final class LibraryMenu {
         }).show();
     }
     void name(SoundSet original,Clip initial){
+        if(!canEdit())return;
         if(original==null&&library.sets.size()>=SoundLibrary.MAX_SETS){
             host.info("Можно создать до 50 наборов");return;
         }
@@ -115,12 +128,14 @@ final class LibraryMenu {
         AlertDialog d=dialog(original==null?"Новый набор":"Переименовать набор").setView(text)
                 .setPositiveButton(original==null?"Создать":"Сохранить",null).show();
         d.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!canEdit()||original!=null&&!library.sets.contains(original)
+                    ||initial!=null&&!board.clips.contains(initial))return;
             String value=text.getText().toString().trim();
             if(!library.validName(value,original)){
                 text.setError(value.isEmpty()?"Введите название":"Такое название уже есть");return;
             }
             d.dismiss();
-            if(original!=null){original.name=value;changed();return;}
+            if(original!=null){library.renameSet(original,value);changed();return;}
             SoundSet added=new SoundSet(value);
             library.sets.add(added);
             if(initial!=null)added.include(initial,true);
@@ -130,6 +145,7 @@ final class LibraryMenu {
         });
     }
     void members(SoundSet set){
+        if(!canEdit()||!library.sets.contains(set))return;
         List<Clip> clips=new ArrayList<>(board.clips);
         boolean[] chosen=new boolean[clips.size()];
         String[] names=new String[clips.size()];
@@ -140,22 +156,26 @@ final class LibraryMenu {
         }
         dialog("Звуки · "+set.name).setMultiChoiceItems(names,chosen,(d,i,on)->chosen[i]=on)
             .setPositiveButton("Сохранить",(d,n)->{
-                for(int i=0;i<chosen.length;i++)set.include(clips.get(i),chosen[i]);
+                if(!canEdit()||!library.sets.contains(set))return;
+                for(int i=0;i<chosen.length;i++)if(board.clips.contains(clips.get(i)))set.include(clips.get(i),chosen[i]);
                 host.openSet(set);host.schedule();
             }).show();
     }
     void membership(Clip clip){
+        if(!canEdit())return;
         if(library.sets.isEmpty()){name(null,clip);return;}
-        boolean[] chosen=new boolean[library.sets.size()];
+        List<SoundSet> choices=new ArrayList<>(library.sets);
+        boolean[] chosen=new boolean[choices.size()];
         String[] names=new String[chosen.length];
         for(int i=0;i<names.length;i++){
-            SoundSet set=library.sets.get(i);
+            SoundSet set=choices.get(i);
             names[i]=set.name;chosen[i]=set.ids.contains(clip.id);
         }
         dialog("Наборы · "+clip.name).setMultiChoiceItems(names,chosen,(d,i,on)->chosen[i]=on)
             .setNeutralButton("＋ Новый",(d,i)->name(null,clip))
             .setPositiveButton("Сохранить",(d,n)->{
-                for(int i=0;i<chosen.length;i++)library.sets.get(i).include(clip,chosen[i]);
+                if(!canEdit()||!board.clips.contains(clip))return;
+                for(int i=0;i<chosen.length;i++)if(library.sets.contains(choices.get(i)))choices.get(i).include(clip,chosen[i]);
                 changed();
             }).show();
     }

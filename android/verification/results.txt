@@ -1,7 +1,31 @@
-CTRL_RA Soundboard 0.16.0 • 23 декабря 2026
+CTRL_RA Soundboard 0.20.0 • 26 декабря 2026
 
 JVM • StereoCheck, LibraryCheck, BackupCheck
 PASS stereo, loop, gain, layering, end of clip
+PASS 100 immediate starts and stops
+PASS 16 layers, reject layer 17
+PASS stop one clip without stopping another
+PASS late start and failure cannot affect the next session
+PASS output failure clears queued voices
+PASS manual retry after output failure
+PASS single-play replaces current clip
+PASS closed mixer cannot replay
+PASS initially use manual quick slots
+PASS select set of 0 sounds
+PASS quick slot bounds, set length 0
+PASS select set of 1 sounds
+PASS quick slot bounds, set length 1
+PASS select set of 6 sounds
+PASS quick slot bounds, set length 6
+PASS select set of 8 sounds
+PASS quick slot bounds, set length 8
+PASS select set of 20 sounds
+PASS quick slot bounds, set length 20
+PASS rename and copy active set
+PASS reject stale picker choice
+PASS remove selected set without changing manual slots
+PASS missing source falls back to manual
+PASS random ignores empty slots
 PASS initial slots and unused positions
 PASS slots swap rather than duplicate
 PASS clear slot and move to eighth position
@@ -30,22 +54,78 @@ PASS legacy JSON + custom WAV
 PASS old library gets initial slots
 PASS JSON sets and color without history
 PASS JSON preserves empty slots and order
+PASS JSON restores selected set and preserves manual slots
+PASS unknown source falls back to manual slots
 PASS 500 clips and 50 independently ordered sets with 25000 references
 PASS disk restores eighth slot by ID
 PASS disk persistence with 50 recent plays
+PASS 500 identical sound payloads share one file
+PASS 0.16 index with UUID media opens unchanged
+PASS new JSON import reuses existing 0.16 file across generations
+PASS destructive save keeps previous collection and media
+PASS ordinary saves preserve checkpoint
+PASS interrupted staging leaves active index unchanged
+PASS storage-full write rejected
+PASS failed write preserves current and rollback
+PASS kill before index replacement leaves both versions intact
+PASS kill after index replacement completes rollback rotation
+PASS damaged active index reported
+PASS rollback cannot be discarded while current is damaged
+PASS damaged primary never replaces intact checkpoint
+PASS missing primary cannot silently reset existing collection
+PASS same-length corrupted personal WAV detected
+PASS missing WAV reported before publication
+PASS recovered original WAV and 500 clips
+PASS recovery preserves damaged original material
+PASS explicit cleanup preserves current collection
+PASS missing both indexes cannot erase personal recordings
 
-Robolectric 4.14.1 • JUnit 4.13.2 • JDK 21 • 360×720 dp, hdpi
+Robolectric 4.14.1 • JUnit 4.13.2 • JDK 21
 PASS API 29 UiTest.library
 PASS API 29 UiTest.overlay
 PASS API 29 UiTest.ring
 PASS API 29 UiTest.gestures
 PASS API 29 UiTest.position
+PASS API 29 UiTest.linksAndWallets
+PASS API 29 UiTest.replacement
+PASS API 29 UiTest.sourcePicker
+PASS API 29 UiTest.windowCycles
+PASS API 29 UiTest.dimensions
+PASS API 29 UiTest.ringer
+PASS API 29 UiTest.permissionAndClose
+PASS API 29 UiTest.beforeDebounce
+PASS API 29 UiTest.largeText
 PASS API 35 UiTest.library
 PASS API 35 UiTest.overlay
 PASS API 35 UiTest.ring
 PASS API 35 UiTest.gestures
 PASS API 35 UiTest.position
+PASS API 35 UiTest.linksAndWallets
+PASS API 35 UiTest.replacement
+PASS API 35 UiTest.sourcePicker
+PASS API 35 UiTest.windowCycles
+PASS API 35 UiTest.dimensions
+PASS API 35 UiTest.ringer
+PASS API 35 UiTest.permissionAndClose
+PASS API 35 UiTest.beforeDebounce
+PASS API 35 UiTest.largeText
 
-OK (10 tests)
+JVM heap after 5 cycles on API 29 = 222 MiB
+JVM heap after 55 cycles on API 29 = 167 MiB
+JVM heap after 5 cycles on API 35 = 168 MiB
+JVM heap after 55 cycles on API 35 = 166 MiB
+SIZE size320port 480 1080 135 465
+SIZE size320land 1080 480 135 1065
+SIZE size360port 540 1080 135 525
+SIZE size360land 1080 540 135 1065
+SIZE size412port 618 1080 135 603
+SIZE size412land 1080 618 135 1065
+SIZE size320port 480 1080 135 465
+SIZE size320land 1080 480 135 1065
+SIZE size360port 540 1080 135 525
+SIZE size360land 1080 540 135 1065
+SIZE size412port 618 1080 135 603
+SIZE size412land 1080 618 135 1065
+OK (28 tests)
 
-В журнале Robolectric есть предупреждение Invalid ID 0x00000000. Падений тестов нет. Запуск Probe на устройстве не выполнялся.
+Дополнительный перенос из 0.16.0 прошёл для API 29 и 35. Описание и ограничения тестов в ../QA.txt.

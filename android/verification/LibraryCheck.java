@@ -14,7 +14,37 @@ public final class LibraryCheck {
         c.wav=new byte[48];
         return c;
     }
+    private static void quickSources(){
+        List<Clip> clips=new ArrayList<>();
+        for(int i=0;i<20;i++)clips.add(clip("q"+i));
+        SoundLibrary lib=new SoundLibrary();
+        lib.defaults(clips);
+        ArrayList<String> manual=new ArrayList<>(lib.slots);
+        expect(lib.quickAt(clips,0)==clips.get(0),"initially use manual quick slots");
+        for(int length:new int[]{0,1,6,8,20}){
+            SoundSet set=new SoundSet("Набор "+length);
+            lib.sets.add(set);
+            for(int i=0;i<length;i++)set.include(clips.get(19-i),true);
+            expect(lib.selectSource(set.name)&&lib.sourceSet()==set,"select set of "+length+" sounds");
+            for(int i=0;i<SoundLibrary.CAPACITY;i++){
+                Clip expected=i<length?clips.get(19-i):null;
+                if(lib.quickAt(clips,i)!=expected)throw new AssertionError("slot "+i+" in set length "+length);
+            }
+            expect(lib.quickAt(clips,-1)==null&&lib.quickAt(clips,8)==null,"quick slot bounds, set length "+length);
+        }
+        SoundSet set=lib.sourceSet();
+        lib.renameSet(set,"Реакции");
+        SoundLibrary copy=new SoundLibrary();lib.copyTo(copy);
+        expect(lib.slotSet.equals("Реакции")&&copy.quickAt(clips,7)==clips.get(12),"rename and copy active set");
+        expect(!lib.selectSource("Отсутствует")&&lib.sourceSet()==set,"reject stale picker choice");
+        lib.removeSet(set);
+        expect(lib.slotSet.isEmpty()&&lib.quickAt(clips,0)==clips.get(0)&&lib.slots.equals(manual),"remove selected set without changing manual slots");
+        lib.slotSet="Удалённый набор";
+        expect(lib.sourceLabel().equals("Мои слоты")&&lib.quickAt(clips,0)==clips.get(0),"missing source falls back to manual");
+        expect(lib.random(Arrays.asList(null,null))==null&&lib.random(Arrays.asList(null,clips.get(0)))==clips.get(0),"random ignores empty slots");
+    }
     public static void main(String[] args) throws Exception {
+        quickSources();
         Board b=new Board();
         SoundLibrary lib=b.library;
         Clip a=clip("a"),c=clip("c"),d=clip("d"),e=clip("e");

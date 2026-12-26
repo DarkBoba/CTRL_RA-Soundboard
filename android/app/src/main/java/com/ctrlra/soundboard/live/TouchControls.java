@@ -19,7 +19,7 @@ final class TouchControls {
     }
     void reset(){last=null;}
     boolean tap(View view,Clip c,boolean hold,Runnable menu){
-        if(app.busy||!app.board.clips.contains(c))return false;
+        if(c==null||app.busy||app.board==null||!app.board.clips.contains(c))return false;
         long now=SystemClock.uptimeMillis();
         boolean twice=!hold&&last==c&&now-time<=ViewConfiguration.getDoubleTapTimeout();
         int action=hold?app.gestures.getInt(menu==null?"overlayHold":"hold",menu==null?4:0)
@@ -27,7 +27,7 @@ final class TouchControls {
         last=hold||twice?null:c;time=now;
         if(!hold||action!=0)feedback(app,view);
         switch(action){
-            case 1:app.play(c,true);return true;
+            case 1:app.play(c,true);return app.mixer.copies(c)>0;
             case 2:return app.restart(c);
             case 3:app.mixer.stopAll();return false;
             case 4:app.pin(c);return false;
@@ -35,7 +35,7 @@ final class TouchControls {
                 if(hold){if(menu!=null)menu.run();return false;}
                 boolean start=app.mixer.copies(c)==0;
                 app.play(c,false);
-                return start;
+                return start&&app.mixer.copies(c)>0;
         }
     }
 
@@ -49,7 +49,12 @@ final class TouchControls {
             if(action==MotionEvent.ACTION_DOWN){
                 x=e.getX();y=e.getY();down=e.getEventTime();tracking=true;claimed=false;return false;
             }
-            if(action==MotionEvent.ACTION_POINTER_DOWN||action==MotionEvent.ACTION_CANCEL)tracking=false;
+            if(action==MotionEvent.ACTION_POINTER_DOWN){
+                tracking=false;
+                if(!claimed){claimed=true;cancel.run();}
+                return true;
+            }
+            if(action==MotionEvent.ACTION_CANCEL)tracking=false;
             if(!tracking)return claimed;
             float dx=e.getX()-x,dy=e.getY()-y;
             float adx=Math.abs(dx),ady=Math.abs(dy);

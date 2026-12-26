@@ -1,4 +1,4 @@
-﻿CTRL_RA Soundboard 0.16.0
+﻿CTRL_RA Soundboard 0.20.0
 
 Звуки сервера CTRL_RA   ·   Расстрелять!   ·   1,6 с
 Звуки сервера CTRL_RA   ·   ГОЙДА   ·   1,82 с
