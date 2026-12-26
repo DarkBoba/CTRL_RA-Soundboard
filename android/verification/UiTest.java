@@ -167,15 +167,36 @@ public class UiTest {
  void awaitIO()throws Exception{
     app.io.submit(()->{}).get(25,TimeUnit.SECONDS);idle();
  }
- @Test public void linksAndWallets()throws Exception{
+ View mediaItem(String description){
+    java.util.ArrayList<View> items=new java.util.ArrayList<>();
+    dialog().getWindow().getDecorView().findViewsWithText(items,description,View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+    assertEquals(1,items.size());return items.get(0);
+ }
+ @Test public void mediaLinks()throws Exception{
     ViewGroup toolbar=(ViewGroup)p.root.getChildAt(0);
-    String[] urls={"https://www.ctrl-ra.org/","https://t.me/ctrl_ra"};
-    for(int i=0;i<2;i++){
-        toolbar.getChildAt(i).performClick();
+    ViewGroup brand=(ViewGroup)toolbar.getChildAt(0);
+    String[] urls={"https://www.ctrl-ra.org/","https://t.me/ctrl_ra","https://vk.ru/ctrl_ra"};
+    String[] names={"Сайт · www.ctrl-ra.org","Telegram · t.me/ctrl_ra","ВКонтакте · vk.ru/ctrl_ra"};
+    for(int i=0;i<3;i++){
+        int x=i==0?p.dp(12):p.dp(50);
+        send(brand,MotionEvent.ACTION_DOWN,x,p.dp(18));
+        send(brand,MotionEvent.ACTION_UP,x,p.dp(18));idle();
+        assertNull(Shadows.shadowOf(p).getNextStartedActivity());
+        AlertDialog menu=dialog();
+        if(i==0)save(menu.getWindow().getDecorView(),"media");
+        mediaItem(names[i]).performClick();idle();assertFalse(menu.isShowing());
         Intent intent=Shadows.shadowOf(p).getNextStartedActivity();
         assertEquals(Intent.ACTION_VIEW,intent.getAction());assertEquals(urls[i],intent.getDataString());
     }
-    p.donations();idle();AlertDialog d=dialog();View root=d.getWindow().getDecorView();
+    brand.performClick();idle();dialog().getButton(-2).performClick();idle();
+    assertNull(Shadows.shadowOf(p).getNextStartedActivity());
+    assertEquals(0,app.mixer.total());
+ }
+ @Test public void linksAndWallets()throws Exception{
+    ((ViewGroup)p.root.getChildAt(0)).getChildAt(0).performClick();idle();
+    mediaItem("Как поддержать канал").performClick();idle();
+    assertNull(Shadows.shadowOf(p).getNextStartedActivity());
+    AlertDialog d=dialog();View root=d.getWindow().getDecorView();
     save(root,"donations");
     String[] addresses={"TREtSobmu6zjQEmEJPHuqCp1upZLcK9mLK","UQDD4aCbMQTfxRa8vE5xpVOT9jAXjWPiVR-"+'_'+"nz0SoD0ID9L7"};
     java.util.ArrayList<View> buttons=new java.util.ArrayList<>();
@@ -329,7 +350,8 @@ public class UiTest {
     activity.recreate();p=activity.get();idle();
     assertTrue(p.stop.getRight()<=p.root.getWidth());assertEquals(1,p.stop.getLineCount());
     save(p.root,"large");
-    p.donations();idle();AlertDialog d=dialog();
+    p.media();idle();save(dialog().getWindow().getDecorView(),"mediaLarge");
+    mediaItem("Как поддержать канал").performClick();idle();AlertDialog d=dialog();
     save(d.getWindow().getDecorView(),"donationsLarge");d.dismiss();
  }
 }

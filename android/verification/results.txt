@@ -1,4 +1,4 @@
-CTRL_RA Soundboard 0.20.0 • 26 декабря 2026
+CTRL_RA Soundboard 0.20.1 • 26 декабря 2026
 
 JVM • StereoCheck, LibraryCheck, BackupCheck
 PASS stereo, loop, gain, layering, end of clip
@@ -86,6 +86,7 @@ PASS API 29 UiTest.overlay
 PASS API 29 UiTest.ring
 PASS API 29 UiTest.gestures
 PASS API 29 UiTest.position
+PASS API 29 UiTest.mediaLinks
 PASS API 29 UiTest.linksAndWallets
 PASS API 29 UiTest.replacement
 PASS API 29 UiTest.sourcePicker
@@ -100,6 +101,7 @@ PASS API 35 UiTest.overlay
 PASS API 35 UiTest.ring
 PASS API 35 UiTest.gestures
 PASS API 35 UiTest.position
+PASS API 35 UiTest.mediaLinks
 PASS API 35 UiTest.linksAndWallets
 PASS API 35 UiTest.replacement
 PASS API 35 UiTest.sourcePicker
@@ -110,10 +112,10 @@ PASS API 35 UiTest.permissionAndClose
 PASS API 35 UiTest.beforeDebounce
 PASS API 35 UiTest.largeText
 
-JVM heap after 5 cycles on API 29 = 222 MiB
-JVM heap after 55 cycles on API 29 = 167 MiB
-JVM heap after 5 cycles on API 35 = 168 MiB
-JVM heap after 55 cycles on API 35 = 166 MiB
+JVM heap after 5 cycles on API 29 = 219 MiB
+JVM heap after 55 cycles on API 29 = 165 MiB
+JVM heap after 5 cycles on API 35 = 218 MiB
+JVM heap after 55 cycles on API 35 = 167 MiB
 SIZE size320port 480 1080 135 465
 SIZE size320land 1080 480 135 1065
 SIZE size360port 540 1080 135 525
@@ -126,6 +128,6 @@ SIZE size360port 540 1080 135 525
 SIZE size360land 1080 540 135 1065
 SIZE size412port 618 1080 135 603
 SIZE size412land 1080 618 135 1065
-OK (28 tests)
+OK (30 tests)
 
-Дополнительный перенос из 0.16.0 прошёл для API 29 и 35. Описание и ограничения тестов в ../QA.txt.
+Описание и ограничения тестов в ../QA.txt.

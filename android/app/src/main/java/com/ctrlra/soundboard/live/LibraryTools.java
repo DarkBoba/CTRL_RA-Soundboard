@@ -162,7 +162,7 @@ final class LibraryTools {
         Studio app=p.studio;
         int actual=app.mixer.total()>0?app.mixer.actualType():0;
         String state=app.readOnly?"только чтение":valid?"проверена":"требуется проверка";
-        return "CTRL_RA Soundboard 0.20.0 · Android API "+Build.VERSION.SDK_INT+
+        return "CTRL_RA Soundboard 0.20.1 · Android API "+Build.VERSION.SDK_INT+
             "\n\nБиблиотека · "+state+"\n"+totals(app.board)+
             "\nПоследняя запись · "+date(saved)+"\nЛокальная копия · "+date(previous)+
             "\n\nПанель · "+(!Settings.canDrawOverlays(app)?"нет разрешения":app.overlay?"открыта":"разрешена")+

@@ -20,7 +20,7 @@ import java.io.*;
 public final class Panel extends Activity {
     static final int BG=0xff191a20, CARD=0xff292b34, EDGE=0xff393c49, FG=0xfff4f5ff,
         SUB=0xffb7bccf, ACC=0xff626cf0, LITE=0xffc7ceff, SEL=0xff383f65, RED=0xffa73447;
-    static final String WEBSITE="https://www.ctrl-ra.org/", TELEGRAM="https://t.me/ctrl_ra";
+    static final String WEBSITE="https://www.ctrl-ra.org/", TELEGRAM="https://t.me/ctrl_ra", VK="https://vk.ru/ctrl_ra";
     static final int MATCH=-1,WRAP=-2,PICK=20,EXPORT=21,IMPORT=22;
     static final String[] tabs={"Все","Частые","Звуки сервера CTRL_RA","Мои","Избранное"};
     static final String[] groups={"server","custom"};
@@ -371,6 +371,7 @@ public final class Panel extends Activity {
             case 7:c.drawCircle(9,7,2.5f,p);c.drawCircle(16,17,2.5f,p);c.drawLines(new float[]{3,7,6,7,12,7,21,7,3,17,13,17,19,17,21,17},p);break;
             case 9:c.drawRoundRect(2,3,22,20,3,3,p);p.setStyle(Paint.Style.FILL);c.drawRoundRect(10,10,19,17,1,1,p);break;
             case 10:c.drawLines(new float[]{3,6,21,6,6,12,18,12,9,18,15,18},p);break;
+            case 13:path.moveTo(5,9);path.lineTo(12,16);path.lineTo(19,9);c.drawPath(path,p);break;
             case 12:p.setStyle(Paint.Style.FILL);for(int x=5;x<=19;x+=7)c.drawCircle(x,12,2,p);break;
             case 11:for(int x=3;x<=17;x+=7)for(int y=3;y<=17;y+=7)c.drawRoundRect(x,y,x+4,y+4,1,1,p);break;
             case 8:path.moveTo(2,9);path.lineTo(6,9);path.lineTo(11,5);path.lineTo(11,19);path.lineTo(6,15);path.lineTo(2,15);path.close();c.drawPath(path,p);c.drawArc(8,7,17,17,-50,100,false,p);c.drawArc(4,3,21,21,-45,90,false,p);break;
@@ -387,15 +388,21 @@ public final class Panel extends Activity {
     void build(){
         root.removeAllViews();LinearLayout bar=box(false);pad(bar,10,4);
         ImageView logo=new ImageView(this);logo.setImageResource(getResources().getIdentifier("ctrlra","drawable",getPackageName()));
-        action(logo,"Сайт CTRL_RA",()->openLink(WEBSITE));add(bar,logo,30,30,0);
+        LinearLayout brand=box(false);
+        action(brand,"CTRL_RA · Медиаресурсы и поддержка",this::media);
+        brand.setScreenReaderFocusable(true);
+        add(brand,logo,30,30,0);
         TextView title=label(studio.appName.replace(" ","\n"),16,FG,true);
         title.setMaxLines(2);title.setAutoSizeTextTypeUniformWithConfiguration(9,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-        title.setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE);pad(title,8,0);
+        title.setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE);title.setPadding(dp(6),0,0,0);
         title.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
             String text=r-l<dp(196)?studio.appName.replace(" ","\n"):studio.appName;
             if(!text.contentEquals(title.getText()))title.setText(text);
         });
-        action(title,studio.appName+" · Telegram @ctrl_ra",()->openLink(TELEGRAM));add(bar,title,0,40,1);
+        title.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        add(brand,title,0,40,1);
+        Glyph down=new Glyph(13);add(brand,down,14,18,0);
+        add(bar,brand,0,40,1);
         tool(bar,5,"Поиск",this::search);
         floatButton=tool(bar,9,"Поверх окон",this::floating);
         tool(bar,7,"Настройки и библиотека",this::settings);
@@ -736,8 +743,8 @@ public final class Panel extends Activity {
         if(studio.busy){info("Дождитесь завершения операции");return;}
         String[] options={"Звук и фон", "Плавающая панель", "Жесты и управление",
             "Настроить быстрые слоты", "Вид библиотеки · "+modes[mode],
-            "Библиотека и наборы", "Резервные копии", "Проверить приложение", "Ссылки CTRL_RA", "Поддержать CTRL_RA"};
-        new AlertDialog.Builder(this).setTitle(studio.appName+" · 0.20.0").setItems(options,(d,n)->{
+            "Библиотека и наборы", "Резервные копии", "Проверить приложение", "Медиаресурсы CTRL_RA", "Поддержать CTRL_RA"};
+        new AlertDialog.Builder(this).setTitle(studio.appName+" · 0.20.1").setItems(options,(d,n)->{
             switch(n){
                 case 0:controls();break;
                 case 1:floatingSettings();break;
@@ -747,12 +754,36 @@ public final class Panel extends Activity {
                 case 5:librarySettings();break;
                 case 6:tools.backups();break;
                 case 7:tools.diagnostics();break;
-                case 8:new AlertDialog.Builder(this).setTitle("CTRL_RA")
-                    .setItems(new String[]{"Сайт  ·  ctrl-ra.org","Telegram  ·  @ctrl_ra"},
-                        (q,i)->openLink(i==0?WEBSITE:TELEGRAM)).show();break;
+                case 8:media();break;
                 case 9:donations();break;
             }
         }).show();
+    }
+    void media(){
+        LinearLayout form=box(true);pad(form,16,6);
+        ScrollView scroll=new ScrollView(this);scroll.addView(form);
+        AlertDialog menu=new AlertDialog.Builder(this).setTitle("CTRL_RA")
+            .setView(scroll).setNegativeButton("Закрыть",null).create();
+        mediaLink(form,menu,"Сайт","www.ctrl-ra.org",WEBSITE);
+        mediaLink(form,menu,"Telegram","t.me/ctrl_ra",TELEGRAM);
+        mediaLink(form,menu,"ВКонтакте","vk.ru/ctrl_ra",VK);
+        add(form,new Space(this),1,6,0);
+        TextView support=button("Как поддержать канал",15,FG,SEL,()->{
+            menu.dismiss();donations();
+        });
+        pad(support,10,10);support.setMinimumHeight(dp(48));add(form,support,MATCH,WRAP,0);
+        menu.show();
+    }
+    private void mediaLink(LinearLayout form,AlertDialog menu,String name,String address,String url){
+        LinearLayout row=box(false);pad(row,14,8);row.setBackground(bg(CARD,11));
+        LinearLayout text=box(true);
+        add(text,label(name,15,FG,true),MATCH,WRAP,0);
+        add(text,label(address,13,SUB,false),MATCH,WRAP,0);
+        add(row,text,0,WRAP,1);
+        add(row,label("↗",19,LITE,false),WRAP,WRAP,0);
+        action(row,name+" · "+address,()->{menu.dismiss();openLink(url);});
+        row.setMinimumHeight(dp(52));row.setScreenReaderFocusable(true);
+        add(form,row,MATCH,WRAP,0);add(form,new Space(this),1,6,0);
     }
     void donations(){
         LinearLayout form=box(true);pad(form,20,6);
