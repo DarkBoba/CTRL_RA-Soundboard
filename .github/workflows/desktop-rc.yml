@@ -18,11 +18,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: ${{ env.SOURCE }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - name: Test and cross-build
@@ -40,8 +40,9 @@ jobs:
           unsquashfs -offset "$(stat -c %s build/runtime-x86_64)" -d build/linux dist/*.AppImage
           diff -qr 'build/win/CTRL_RA Soundboard/resources/app' build/linux/resources/app
           diff -qr ../android/app/src/main/assets build/linux/resources/app/assets
+          build/linux/AppRun --help-ctrl-ra | cmp - README.md
           sha256sum dist/*
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: desktop-packages
           path: desktop/dist/*
@@ -57,7 +58,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: desktop-packages
           path: dist
@@ -77,7 +78,7 @@ jobs:
             else
               file="CTRL_RA_Soundboard_Linux_v${VERSION}_x86_64.AppImage"
               platform="Linux x86_64 · AppImage"
-              launch="Разрешите запуск командой `chmod +x $file`, затем выполните `./$file`. Дополнительный мост PipeWire запускается в отдельном терминале с параметром `--pipewire` и требует `pw-loopback`."
+              printf -v launch 'Разрешите запуск командой `chmod +x %s`, затем выполните `./%s`. Дополнительный мост PipeWire запускается в отдельном терминале с параметром `--pipewire` и требует `pw-loopback`.\n\n**Известное ограничение.** В GitHub Actions на Ubuntu 24.04 Chromium остановил запуск из-за недоступности песочницы. В окружениях с ограничениями пользовательских пространств имён AppImage может не открыться. Не отключайте защиту для запуска.' "$file" "$file"
             fi
             test -s "$file"
             hash=$(sha256sum "$file" | cut -d' ' -f1)
@@ -103,6 +104,10 @@ jobs:
           **SHA-256 пакета GitHub Actions** $hash
           EOF
             if gh release view "$tag" --json isDraft,isPrerelease,assets,name > state.json; then
+              if jq -e '(.assets | length) > 0 or (.isDraft | not)' state.json >/dev/null; then
+                echo "Skipping existing release $tag"
+                continue
+              fi
               jq -e --arg title "$title" '.isDraft and .isPrerelease and .name == $title and (.assets | length == 0)' state.json
               gh release edit "$tag" --draft --prerelease --target "$SOURCE" --notes-file "$os.md"
             else
