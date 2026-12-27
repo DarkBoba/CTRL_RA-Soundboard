@@ -1,0 +1,113 @@
+name: Desktop RC packages
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/desktop-rc.yml]
+
+permissions:
+  contents: read
+
+concurrency: desktop-rc-packages
+env:
+  SOURCE: 72d323cdfece592eb5e06ea6508301fec4c2c832
+  VERSION: 0.20.1-rc.1
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test and cross-build
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends imagemagick squashfs-tools
+          test "$(node -p "require('./package.json').version")" = "$VERSION"
+          npm ci --ignore-scripts
+          npm test
+          python3 pack.py
+          unzip -tq dist/*.zip
+          unzip -q dist/*.zip -d build/win
+          unsquashfs -offset "$(stat -c %s build/runtime-x86_64)" -d build/linux dist/*.AppImage
+          diff -qr 'build/win/CTRL_RA Soundboard/resources/app' build/linux/resources/app
+          diff -qr ../android/app/src/main/assets build/linux/resources/app/assets
+          sha256sum dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-packages
+          path: desktop/dist/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+
+  drafts:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.repository == 'DarkBoba/CTRL_RA-Soundboard'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-packages
+          path: dist
+      - name: Attach packages to empty prerelease drafts only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd dist
+          for os in windows linux; do
+            tag="$os-v$VERSION"
+            if [[ "$os" == windows ]]; then
+              file="CTRL_RA_Soundboard_Windows_Portable_v${VERSION}_x64.zip"
+              platform="Windows x64 · Portable"
+              launch='Распакуйте ZIP в новую папку с правом записи и запустите `CTRL_RA Soundboard.exe`. EXE без цифровой подписи. Для Discord доступны профили VB-CABLE и Voicemeeter Banana. Виртуальные устройства устанавливаются отдельно.'
+            else
+              file="CTRL_RA_Soundboard_Linux_v${VERSION}_x86_64.AppImage"
+              platform="Linux x86_64 · AppImage"
+              launch="Разрешите запуск командой `chmod +x $file`, затем выполните `./$file`. Дополнительный мост PipeWire запускается в отдельном терминале с параметром `--pipewire` и требует `pw-loopback`."
+            fi
+            test -s "$file"
+            hash=$(sha256sum "$file" | cut -d' ' -f1)
+            title="CTRL_RA Soundboard $VERSION для $platform"
+            doc="https://github.com/$GH_REPO/blob/$SOURCE/desktop"
+            cat > "$os.md" <<EOF
+          **Тестовая сборка.** Скачайте $file в разделе **Assets**. Перед переносом библиотеки сохраните отдельную копию JSON.
+
+          $launch
+
+          ## Что изменилось
+
+          - 65 встроенных звуков, наборы, метки, избранное, быстрые слоты и история.
+          - Мини-панель, радиальное меню, горячие клавиши и обрезка записей.
+          - Импорт JSON из Android 0.20.1 и Windows HTML 0.9.0, автосохранение и возврат предыдущей библиотеки.
+
+          ## Проверки и ограничения
+
+          В Electron под Linux декодированы все 65 записей, пройдены 50 циклов открытия и закрытия панели. Микрофон и выходы имитировались. Запуск на Windows, работа в графических сессиях Linux, реальные аудиоустройства и звонок в Discord требуют проверки.
+
+          [Инструкция]($doc/README.md) · [Результаты тестов локальных сборок]($doc/QA.md)
+
+          **SHA-256 пакета GitHub Actions** $hash
+          EOF
+            if gh release view "$tag" --json isDraft,isPrerelease,assets,name > state.json; then
+              jq -e --arg title "$title" '.isDraft and .isPrerelease and .name == $title and (.assets | length == 0)' state.json
+              gh release edit "$tag" --draft --prerelease --target "$SOURCE" --notes-file "$os.md"
+            else
+              gh release create "$tag" --draft --prerelease --target "$SOURCE" --title "$title" --notes-file "$os.md"
+            fi
+            gh release upload "$tag" "$file"
+            gh api "repos/$GH_REPO/releases" | jq -e --arg tag "$tag" --arg digest "sha256:$hash" '.[] | select(.tag_name == $tag) | .draft and .assets[0].digest == $digest'
+          done
