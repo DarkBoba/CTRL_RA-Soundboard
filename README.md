@@ -4,9 +4,9 @@
 
 | Версия | Как запустить |
 | --- | --- |
-| [Android 0.20.1](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases/tag/v0.20.1) | Подписанный APK для Android 10 и новее |
-| [Windows Portable 0.20.1-rc.1](desktop/README.md) | Распакуйте тестовый ZIP x64 и откройте `CTRL_RA Soundboard.exe` |
-| [Linux 0.20.1-rc.1](desktop/README.md#linux-и-discord) | Разрешите запуск тестового AppImage x86_64 |
+| [Android 0.20.1](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases/tag/v0.20.1) · [Скачать APK](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases/download/v0.20.1/CTRL_RA_Soundboard_Android_v0.20.1.apk) | Подписанный APK для Android 10 и новее |
+| [Windows Portable 0.20.1-rc.1](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases/tag/windows-v0.20.1-rc.1) · [Скачать ZIP](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases/download/windows-v0.20.1-rc.1/CTRL_RA_Soundboard_Windows_Portable_v0.20.1-rc.1_x64.zip) | Распакуйте тестовый ZIP x64 и откройте `CTRL_RA Soundboard.exe` |
+| [Linux 0.20.1-rc.1](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases/tag/linux-v0.20.1-rc.1) · [Скачать AppImage](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases/download/linux-v0.20.1-rc.1/CTRL_RA_Soundboard_Linux_v0.20.1-rc.1_x86_64.AppImage) | Тестовый AppImage x86_64. [Ограничение запуска в Ubuntu](desktop/QA.md#linux) |
 | [HTML 0.9.0](#windows) | Автономная версия для браузера, без автосохранения |
 
 **Windows и Linux проходят тестирование.** Перед переносом сохраните исходный JSON отдельно. Используйте [страницу выпусков](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases) для поиска сборок по платформе. Кнопка Latest относится к последнему стабильному выпуску.
