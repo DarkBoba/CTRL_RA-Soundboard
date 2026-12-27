@@ -1,0 +1,19 @@
+{
+  "name": "ctrl-ra-soundboard",
+  "productName": "CTRL_RA Soundboard",
+  "version": "0.20.1-rc.1",
+  "desktopName": "org.ctrl_ra.Soundboard.desktop",
+  "main": "main.cjs",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p .",
+    "start": "npm run build && electron .",
+    "test": "node --test test/*.test.cjs"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "electron": "45.8.2",
+    "resedit": "2.0.3",
+    "typescript": "5.9.3"
+  }
+}

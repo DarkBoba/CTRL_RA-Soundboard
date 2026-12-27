@@ -1,0 +1,115 @@
+// Runs the production shell against a private temporary profile. Does not use real input devices.
+const {app,dialog,BrowserWindow,powerMonitor,clipboard}=require('electron');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'soundboard-qa-'));
+app.setPath('userData',root);
+app.commandLine.appendSwitch('mute-audio');
+if(process.env.QA_NO_UNIX_SOCKET==='1'){
+  // Locked-down runners disallow even local singleton sockets.
+  app.requestSingleInstanceLock=()=>true;
+}
+const libFile=path.join(__dirname,'fixtures/android-0.20.1-edited.json');
+const target=path.join(root,'export.json');
+let confirm=0;
+dialog.showErrorBox=(title,error)=>{console.error('FAIL',title,error);app.exit(1)};
+dialog.showMessageBox=async()=>({response:confirm});
+dialog.showOpenDialog=async()=>({canceled:false,filePaths:[libFile]});
+dialog.showSaveDialog=async()=>({canceled:false,filePath:target});
+const errors=[];
+app.on('web-contents-created',(_,w)=>{
+  w.on('console-message',d=>{if(d.level==='error'&&!d.message?.includes('favicon'))errors.push(d.message?.slice(0,200))});
+  w.on('preload-error',(_,p,e)=>errors.push(String(e)));
+});
+const delay=t=>new Promise(r=>setTimeout(r,t));
+async function until(test,timeout=9000){
+  const limit=Date.now()+timeout;
+  do{if(await test())return;await delay(60)}while(Date.now()<limit);
+  throw Error('Timed out: '+test+' '+JSON.stringify(errors))
+}
+async function shot(w,name){
+  if(process.env.CAPTURE_DIR)fs.writeFileSync(path.join(process.env.CAPTURE_DIR,name+'.png'),(await w.webContents.capturePage()).toPNG())
+}
+function pass(text){console.log('PASS',text)}
+const t0=Date.now();
+app.once('browser-window-created',(_,w)=>{
+  w.webContents.once('did-finish-load',async()=>{
+    try{
+      const js=code=>w.webContents.executeJavaScript(code,true);
+      w.setBounds({x:0,y:0,width:1020,height:740});
+      await until(()=>js("document.querySelectorAll('.clip').length===65"));
+      pass('65 cards on cold launch · '+(Date.now()-t0)+' ms');
+      await delay(400);await shot(w,'home');
+      const startup=await js('!audio.isMicOn()&&!audio.isTransmitting()');assert(startup);
+      const wallets=['TREtSobmu6zjQEmEJPHuqCp1upZLcK9mLK','UQDD4aCbMQTfxRa8vE5xpVOT9jAXjWPiVR-_nz0SoD0ID9L7'];
+      const copied=[];
+      clipboard.writeText=value=>copied.push(value); // never overwrite the real clipboard in QA
+      await js(`document.querySelector('#brand').click();[...document.querySelectorAll('#popover button')].find(x=>x.textContent.includes('поддержать')).click()`);
+      for(let i=0;i<2;i++){
+        assert.equal(await js(`document.querySelector('[data-wallet="${i}"]').parentElement.querySelector('p').textContent`),wallets[i]);
+        await js(`document.querySelector('[data-wallet="${i}"]').click()`);
+        await until(()=>copied[i]===wallets[i]);
+      }
+      await js(`document.querySelector('.modal-head button').click()`);
+      pass('both displayed addresses match the strings passed to the clipboard API');
+      const n=await js(`(async()=>{
+        const l=await desk.load(),ctx=new OfflineAudioContext(2,1,44100);
+        for(const c of l.clips){
+          const b=await ctx.decodeAudioData(Uint8Array.fromBase64(c.audio).buffer);
+          if(!b.length||!b.getChannelData(0).some(x=>x))throw Error(c.name);
+        }
+        return l.clips.length
+      })()`);assert.equal(n,65);pass('65 audible PCM tracks decoded');
+      await js('document.querySelector(".clip .art").click()');
+      await until(()=>fs.existsSync(path.join(root,'library','index.json')));
+      await until(()=>js('desk.load().then(l=>l.history[0]==="s01"&&l.clips[0].count===1)'));
+      await js('audio.stop()');pass('play from card and read saved history');
+      await js(`(async()=>{const l=await desk.load();window.__edit=editClip(l.clips[0],l);})()`);
+      await until(()=>js('document.querySelector("#edSave")?.disabled===false'));
+      await js(`const endInput=document.querySelector('#edEnd');endInput.value='0.1';endInput.dispatchEvent(new Event('change'));document.querySelector('#edName').value='Проверка 100 мс'`);
+      await delay(180);await shot(w,'editor');
+      const bytes=await js(`(async()=>{
+        document.querySelector('#edSave').click();const edited=await window.__edit;
+        const l=await desk.load();l.clips[0]=edited;await desk.save(l,true);
+        return Uint8Array.fromBase64((await desk.load()).clips[0].audio).length
+      })()`);assert.equal(bytes,17684);pass('trim existing clip to 100 ms / 4410 stereo frames');
+      confirm=1;assert.equal(await js('desk.restore().then(l=>l.clips[0].name)'),'Расстрелять!');
+      pass('rollback restores original');
+      await js('desk.configure({slots:8,opacity:1,top:false})');
+      for(let i=0;i<Number(process.env.PANEL_CYCLES||3);i++){
+        const type=['ring','mini','standard'][i%3];
+        await js('desk.mini("'+type+'")');
+        await until(()=>BrowserWindow.getAllWindows().length===2);
+        const child=BrowserWindow.getAllWindows().find(c=>c!==w);
+        const cmd=s=>child.webContents.executeJavaScript(s,true);
+        await until(()=>cmd('document.querySelectorAll(".pad").length==='+[6,8,65][i%3]));
+        if(i<3){
+          await delay(150);await shot(child,type);
+          assert.equal(await cmd('document.querySelectorAll(".pad img").length'),[6,8,65][i]);
+        }
+        if(!i){
+          await cmd('document.querySelector(".pad").click()');
+          await until(()=>js('audio.state().length>0'));
+          await cmd('document.querySelector("#stop").click()');
+          await until(()=>js('audio.state().length===0'));
+        }
+        await cmd('document.querySelector("#close").click()').catch(()=>{});
+        await until(()=>BrowserWindow.getAllWindows().length===1);
+      }
+      pass('mini, radial and standard views · '+(process.env.PANEL_CYCLES||3)+' open/close cycles');
+      await js('audio.openSettings()');await delay(180);await shot(w,'sound');
+      await js('document.querySelector("[data-a=close]").click()');
+      confirm=0;assert.equal(await js('desk.importFile()'),null);pass('cancel import');
+      confirm=1;
+      assert.equal(await js(`(async()=>{const l=await desk.importFile();await desk.save(l,true);await desk.exportFile();return l.clips.length})()`),2);
+      assert.deepEqual(JSON.parse(fs.readFileSync(target)),JSON.parse(fs.readFileSync(libFile)));
+      pass('Android JSON via Electron IPC, clipboard-independent export');
+      await js('desk.restore().then(l=>l.clips.length)').then(n=>assert.equal(n,65));
+      powerMonitor.emit('suspend');await delay(100);
+      assert(await js('!audio.isMicOn()&&!audio.isTransmitting()&&!audio.state().length'));
+      assert.deepEqual(errors,[]);pass('power suspend and zero console errors');
+      app.quit()
+    }catch(e){console.error(e,errors);app.exit(1)}
+  })
+});
+app.on('quit',()=>{try{fs.rmSync(root,{recursive:true,force:true})}catch{}});
+require(path.resolve(process.env.QA_BUNDLE||path.resolve(__dirname,'..'),'main.cjs'));

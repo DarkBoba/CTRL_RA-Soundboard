@@ -1,0 +1,18 @@
+#clipEditor{width:min(552px,96vw);padding:19px;border:1px solid #444651;border-radius:17px;background:#23252d;color:#fafaff;max-height:93vh}
+#clipEditor::backdrop{background:#090a10b8}
+#clipEditor form{display:grid;gap:12px}
+#clipEditor h2{margin:0;font-size:19px}
+#clipEditor label{display:grid;gap:5px;color:#c5c6da;font-size:13px;flex:1;min-width:0}
+#clipEditor .ed-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+#clipEditor input:not([type=checkbox]),#clipEditor select{font:inherit;width:100%;min-width:0;max-width:none;accent-color:#9298ff;padding:8px;color:white;background:#181920;border-radius:7px;border:1px solid #3b3e50}
+#clipEditor input[type=range]{margin:0;padding:0;accent-color:#9298ff}
+#clipEditor img{object-fit:contain;background:#191a20;width:54px;height:54px;border-radius:10px}
+#clipEditor button{font-size:13px;padding:8px 11px;background:#393d50;border-radius:8px}
+#clipEditor button:hover{background:#50577c}
+#clipEditor button[type=submit]{background:#6168d9;font-weight:bold}
+#clipEditor canvas{width:100%;height:68px;border-radius:8px;cursor:crosshair;touch-action:none}
+#clipEditor small{color:#b4b8cb;font-size:12px}
+#clipEditor output{color:#ffb4a1}
+#clipEditor output:empty{display:none}
+#clipEditor .ed-end{margin-left:auto}
+#clipEditor .ed-check{display:block;flex:none}

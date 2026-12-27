@@ -1,0 +1,22 @@
+:root{color-scheme:dark;font:13px 'Segoe UI',sans-serif;color:#f8f8ff;background:#191a20;user-select:none}*{box-sizing:border-box}
+body{margin:0;padding:5px 8px;display:grid;grid-template-rows:27px 1fr 30px;height:100vh;gap:4px;border:1px solid #444753}
+header,footer,#filter{display:flex;align-items:center;gap:5px}
+header{-webkit-app-region:drag}header img{width:21px}#drag{flex:1;color:#898f9f;text-align:center;cursor:grab}
+button{color:inherit;border:0;border-radius:8px;cursor:pointer;background:#2d303c;min-height:25px;min-width:28px;font:inherit;-webkit-app-region:no-drag}
+button:hover{background:#494f76}button:active{transform:scale(.94)}header button{font-size:17px}
+input,select{min-width:0;background:#282c37;border:0;color:inherit;padding:6px;border-radius:6px}
+footer input{flex:1;accent-color:#9298ff}#stop,#disable{background:#993e50;font-weight:bold;padding:4px 9px}
+#filter{display:none;margin:4px 0 9px}#filter>*{flex:1}
+main{min-height:0;display:grid;grid-template-rows:1fr}
+#pads{position:relative;display:grid;gap:5px;grid-template-columns:repeat(var(--n),1fr);overflow:hidden}
+.pad{display:grid;justify-items:center;align-content:center;position:relative;min-width:0;padding:2px;gap:3px}
+.pad img{height:34px;width:34px;object-fit:contain;pointer-events:none}
+.pad i{font-style:normal;font-size:19px;color:#cbd0ff}
+.pad span{display:none;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:12px}
+.pad[disabled]{opacity:.47;cursor:default}
+.pad.active,.pad.hover{box-shadow:inset 0 0 0 2px #a0a5ff;background:#44497a}
+.pad.active:after{content:attr(data-count);position:absolute;right:2px;top:2px;background:#515ddb;border-radius:12px;padding:1px 5px}
+.standard #filter{display:flex}.standard main{grid-template-rows:auto 1fr}.standard #pads{overflow:auto;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:77px}
+.standard .pad span,.ring .pad span{display:block}
+.ring .pad{position:absolute;width:82px;height:72px;border-radius:18px;transform:translate(-50%,-50%)}
+.ring #pads{touch-action:none}.ring #hub{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#40467c;border-radius:50%;width:81px;height:81px;font-size:12px}
