@@ -283,6 +283,7 @@ function normalizeLibrary(input, media, { portable = false, stock, notices } = {
     remoteVolume: number(optional(input.remoteVolume, 0.7), 0, 1, 'Некорректная громкость передачи.'),
     localVolume: number(optional(input.localVolume, 1), 0, 1, 'Некорректная общая громкость.'),
     multi: boolean(optional(input.multi, true), 'Некорректный режим воспроизведения.'),
+    levelSend: boolean(optional(input.levelSend, true), 'Некорректное выравнивание передачи.'),
     normalize: boolean(optional(input.normalize, false), 'Некорректный режим громкости.'),
     history, slotSet, quickSlots, soundSets, categories, clips,
   };
@@ -609,7 +610,7 @@ function createStore(dir, stock) {
     },
     exportJSON(library) {
       const source = library === undefined ? getCurrent().library : normalizeLibrary(library, inlineMedia());
-      const { history, ...portable } = source;
+      const { history, levelSend, ...portable } = source;
       return JSON.stringify({ format: PORTABLE_FORMAT, library: portable });
     },
     hasBackup() {

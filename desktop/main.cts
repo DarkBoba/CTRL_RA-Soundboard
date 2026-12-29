@@ -39,7 +39,8 @@ let main:BrowserWindow, mini:BrowserWindow|null=null, tray:Tray|null=null, mode:
 let state:any={},store:any, lastKeys='';
 let writeState='ready', exitAfterSave=false;
 const icon=nativeImage.createFromPath(file('logo.png'));
-const allowed=new Set(['https://www.ctrl-ra.org/','https://t.me/ctrl_ra','https://vk.ru/ctrl_ra']);
+const allowed=new Set(['https://www.ctrl-ra.org/','https://t.me/ctrl_ra','https://vk.ru/ctrl_ra',
+  'https://vb-audio.com/Cable/','https://vb-audio.com/Voicemeeter/banana.htm','https://docs.pipewire.org/page_man_pw-loopback_1.html']);
 const options={contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,backgroundThrottling:false,preload:file('preload.cjs')};
 const url=(name:string)=>pathToFileURL(file(name)).href;
 function stock(){
@@ -191,7 +192,7 @@ function ipc(){
   ipcMain.on('pad',(e,cmd,arg)=>{
     if(e.sender!==mini?.webContents||e.senderFrame?.url!==url('mini.html'))return;
     if(cmd==='idle')mini.setOpacity(arg===true?prefs.opacity:1);else if(cmd==='show')show();else if(cmd==='close')mini.close();else if(cmd==='mini')panel(arg);
-    else if(['play','stop','volume','slotSet','disable'].includes(cmd))command(cmd,arg);
+    else if(['play','repeat','stop','volume','slotSet','disable'].includes(cmd))command(cmd,arg);
   });
 }
 function launch(){

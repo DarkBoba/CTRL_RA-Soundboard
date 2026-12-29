@@ -1,7 +1,7 @@
 {
   "name": "ctrl-ra-soundboard",
   "productName": "CTRL_RA Soundboard",
-  "version": "0.20.1-rc.1",
+  "version": "0.20.1-rc.5",
   "desktopName": "org.ctrl_ra.Soundboard.desktop",
   "main": "main.cjs",
   "private": true,

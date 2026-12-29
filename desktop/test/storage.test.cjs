@@ -237,3 +237,15 @@ test('opens the actual Windows 0.9.0 catalog with RIFF LIST chunks and the actua
   store.save(legacy);
   assert.deepEqual(store.inspect(store.exportJSON()), legacy);
 });
+
+test('desktop send levelling is saved locally without changing Android backups', context => {
+  const dir = directory(context);
+  const stock = board([clip('s01')]);
+  const store = createStore(dir, stock);
+  const current = store.load();
+  assert.equal(current.levelSend, true);
+  current.levelSend = false;
+  store.save(current);
+  assert.equal(createStore(dir, stock).load().levelSend, false);
+  assert.equal('levelSend' in JSON.parse(store.exportJSON()).library, false);
+});

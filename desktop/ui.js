@@ -64,6 +64,26 @@
     let src = c.image.startsWith('data:') ? c.image : 'data:image/png;base64,' + c.image;
     return `<img draggable="false" loading="lazy" src="${esc(src)}" alt="">`;
   }
+  const playOverlay = `<span class="play-overlay" aria-hidden="true">
+    <svg class="clip-play-icon" width="18" height="18" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5a1 1 0 0 1 1.5-.9l11 7a1 1 0 0 1 0 1.8l-11 7A1 1 0 0 1 8 19Z"/></svg>
+    <svg class="clip-stop-icon" width="16" height="16" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>
+    <span class="clip-play-count"></span>
+  </span>`;
+  function clipCard(c) {
+    const name = esc(c.name);
+    const label = `aria-label="Воспроизвести ${name}"`;
+    const art = `${image(c)}${playOverlay}`;
+    const repeat = `<button class="repeat" data-action="repeat" aria-label="Ещё раз — ${name}" title="Запустить ещё одну копию · Shift + нажатие">
+      <img class="control-icon" draggable="false" alt="" src="icons/plus-one.webp"></button>`;
+    const title = `<span class="clip-name" title="${name}">${name}</span>`;
+    const badge = c.pinned || c.favorite ? `<span class="badge" title="${c.pinned ? 'Закреплено ' : ''}${c.favorite ? 'Избранное' : ''}">${c.pinned ? '◆ ' : ''}${c.favorite ? '★' : ''}</span>` : '';
+    const menu = `<button class="dots" data-action="menu" aria-label="Действия: ${name}"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button>`;
+    const meta = `<span class="clip-meta">${c.labelColor ? `<span class="color-dot" style="background:${colors[c.labelColor] || colors[1]}"></span>` : ''}${esc(c.category || (c.section === 'custom' ? 'Мои звуки' : 'Сервер'))}${c.hotkey ? ' · ' + esc(c.hotkey.replace(/Key|Digit/g, '')) : ''}</span>`;
+    const contents = view === 'list'
+      ? `<button class="list-play" data-action="play" ${label}><span class="art">${art}</span>${title}${meta}</button>${badge}${menu}`
+      : `<div class="art" data-action="play" role="button" tabindex="0" ${label}>${art}</div>${badge}<div class="clip-info">${title}${menu}</div>${meta}`;
+    return `<article class="clip" data-id="${esc(c.id)}" draggable="${!locked && sort === 'manual' && tab !== 'frequent'}">${contents}${repeat}<div class="progress"></div></article>`;
+  }
   function render() {
     if (!lib)
       return;
@@ -81,7 +101,7 @@
     $('#category').innerHTML = '<option value="">Все категории</option>' + lib.categories.map(c => `<option value="${esc(c)}" ${category === c ? 'selected' : ''}>${esc(c)}</option>`).join('');
     const box = $('#clips');
     box.className = 'clips ' + view;
-    box.innerHTML = items.map(c => `<article class="clip" data-id="${esc(c.id)}" draggable="${!locked && sort === 'manual' && tab !== 'frequent'}"><div class="art" data-action="play" role="button" tabindex="0" aria-label="Воспроизвести ${esc(c.name)}">${image(c)}<span class="play-overlay">▶</span></div>${c.pinned || c.favorite ? `<span class="badge" title="${c.pinned ? 'Закреплено ' : ''}${c.favorite ? 'Избранное' : ''}">${c.pinned ? '◆ ' : ''}${c.favorite ? '★' : ''}</span>` : ''}<div class="clip-info"><span class="clip-name" title="${esc(c.name)}">${esc(c.name)}</span><button class="dots" data-action="menu" aria-label="Действия: ${esc(c.name)}">⋯</button></div><div class="clip-meta">${c.labelColor ? `<span class="color-dot" style="background:${colors[c.labelColor] || colors[1]}"></span>` : ''}${esc(c.category || (c.section === 'custom' ? 'Мои звуки' : 'Сервер'))}${c.hotkey ? ' · ' + esc(c.hotkey.replace(/Key|Digit/g, '')) : ''}</div><div class="progress"></div></article>`).join('');
+    box.innerHTML = items.map(clipCard).join('');
     $('#empty').hidden = items.length > 0;
     updatePlaying();
   }
@@ -89,11 +109,16 @@
     if (!lib)
       return;
     const states = audio.state() || [];
+    updateStopButton(states, audio.isPreviewing?.());
     document.querySelectorAll('.clip').forEach(el => {
       const s = states.find(x => x.id === el.dataset.id);
-      el.classList.toggle('playing', !!s);
+      if (el.classList.contains('playing') !== !!s) {
+        el.classList.toggle('playing', !!s);
+        const label = (s ? 'Остановить ' : 'Воспроизвести ') + el.querySelector('.clip-name').textContent;
+        el.querySelector('[data-action=play]').setAttribute('aria-label', label);
+      }
       el.querySelector('.progress').style.width = ((s?.progress || 0) * 100) + '%';
-      el.querySelector('.play-overlay').textContent = s ? (s.count>1?'■ ×'+s.count:'■') : '▶';
+      el.querySelector('.clip-play-count').textContent = s?.count > 1 ? '×' + s.count : '';
     });
     const on = audio.isTransmitting();
     $('#transmission').hidden = !on;
@@ -104,7 +129,7 @@
     if (!lib || !window.desk?.sync)
       return;
     let source = lib.soundSets.find(s => s.name === lib.slotSet);
-    const payload = { slots: source ? source.ids.slice(0, 8) : lib.quickSlots, slotSet: lib.slotSet, playing: audio.state(), transmitting: audio.isTransmitting(), mic: audio.isMicOn(), volume: lib.localVolume };
+    const payload = { slots: source ? source.ids.slice(0, 8) : lib.quickSlots, slotSet: lib.slotSet, playing: audio.state(), preview: !!audio.isPreviewing?.(), transmitting: audio.isTransmitting(), mic: audio.isMicOn(), volume: lib.localVolume };
     if (full) {
       payload.clips = lib.clips.map(({ id, name, image, favorite, count, pinned }) => ({ id, name, image, favorite, count, pinned }));
       payload.sets = lib.soundSets;
@@ -141,7 +166,7 @@
   }
   function modal(title, body, actions = []) {
     const root = $('#modal-root');
-    root.innerHTML = `<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h2>${esc(title)}</h2><button aria-label="Закрыть">×</button></div><div class="modal-body">${body}</div><div class="modal-actions">${actions.map((x, i) => `<button class="${x.primary ? 'primary' : 'soft'}" data-action="${i}">${esc(x.text)}</button>`).join('')}</div></div></div>`;
+    root.innerHTML = `<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h2>${esc(title)}</h2><button aria-label="Закрыть"><svg class="ui-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><div class="modal-body">${body}</div><div class="modal-actions">${actions.map((x, i) => `<button class="${x.primary ? 'primary' : 'soft'}" data-action="${i}">${esc(x.text)}</button>`).join('')}</div></div></div>`;
     const backdrop = root.firstElementChild, box = backdrop.firstElementChild;
     const app = $('.app');
     const previous = document.activeElement;
@@ -595,7 +620,7 @@
     catch (e) {
       toast(e.message);
     }
-    const m = modal('Настройки', `<div class="modal-row"><label class="grow">Масштаб панели <select id="scale">${[75, 90, 100, 110, 125, 150].map(n => `<option value="${n}">${n}%</option>`).join('')}</select></label></div><div class="modal-row"><label class="grow"><input id="multi" type="checkbox" ${lib.multi ? 'checked' : ''}> Наложение звуков</label></div><div class="modal-row"><label class="grow"><input id="normalize" type="checkbox" ${lib.normalize ? 'checked' : ''}> Выравнивание громкости</label></div><div class="modal-row"><label class="grow">Громкость передачи <input id="remote-volume" type="range" min="0" max="100" value="${Math.round((lib.remoteVolume ?? .7) * 100)}"></label></div><div class="modal-row"><label class="grow"><input id="global" type="checkbox" ${settings.globalKeys ? 'checked' : ''}> Глобальные сочетания клавиш</label></div><div class="modal-row"><label class="grow"><input id="tray" type="checkbox" ${settings.tray ? 'checked' : ''}> Сворачивать в системный трей</label></div><div class="modal-row"><label class="grow"><input id="top" type="checkbox" ${settings.top ? 'checked' : ''}> Мини-панель поверх окон</label></div><div class="modal-row"><label class="grow">Количество слотов <select id="slot-count">${[4, 5, 6, 7, 8].map(n => `<option ${settings.slots === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div><div class="modal-row"><label class="grow">Прозрачность при простое <input id="opacity" type="range" min="40" max="100" value="${Math.round((settings.opacity ?? 1) * 100)}"></label></div><p id="failed"></p>`, [{ text: 'Настройки звука', run: c => {
+    const m = modal('Настройки', `<div class="modal-row"><label class="grow">Масштаб панели <select id="scale">${[75, 90, 100, 110, 125, 150].map(n => `<option value="${n}">${n}%</option>`).join('')}</select></label></div><div class="modal-row"><label class="grow"><input id="multi" type="checkbox" ${lib.multi ? 'checked' : ''}> Наложение разных звуков</label></div><div class="modal-row"><label class="grow"><input id="normalize" type="checkbox" ${lib.normalize ? 'checked' : ''}> Выравнивание в наушниках</label></div><div class="modal-row"><label class="grow">Эффекты в канал <input id="remote-volume" type="range" min="0" max="100" value="${Math.round((lib.remoteVolume ?? .7) * 100)}"></label></div><div class="modal-row"><label class="grow"><input id="global" type="checkbox" ${settings.globalKeys ? 'checked' : ''}> Глобальные сочетания клавиш</label></div><div class="modal-row"><label class="grow"><input id="tray" type="checkbox" ${settings.tray ? 'checked' : ''}> Сворачивать в системный трей</label></div><div class="modal-row"><label class="grow"><input id="top" type="checkbox" ${settings.top ? 'checked' : ''}> Мини-панель поверх окон</label></div><div class="modal-row"><label class="grow">Количество слотов <select id="slot-count">${[4, 5, 6, 7, 8].map(n => `<option ${settings.slots === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div><div class="modal-row"><label class="grow">Прозрачность при простое <input id="opacity" type="range" min="40" max="100" value="${Math.round((settings.opacity ?? 1) * 100)}"></label></div><p id="failed"></p>`, [{ text: 'Настройка вывода звука и проверка', run: c => {
           c();
           audio.openSettings();
         } }, { text: 'Готово', primary: true, run: c => c() }]);
@@ -661,6 +686,8 @@
     $('#more').onclick = e => more(e.currentTarget);
     $('#mini').onclick = e => miniMenu(e.currentTarget);
     $('#settings').onclick = appSettings;
+    $('#sound-check').onclick = audio.openSettings;
+    $('#transmission-settings').onclick = audio.openSettings;
     $('#add').onclick = $('#empty-add').onclick = () => edit(null);
     $('#stop').onclick = () => audio.stop();
     $('#disable-transmission').onclick = () => audio.disableTransmission();
@@ -704,6 +731,8 @@
       const c = find(el.dataset.id);
       if (e.target.closest('[data-action=menu]'))
         clipMenu(c, e.target.closest('button'));
+      else if (e.target.closest('[data-action=repeat]'))
+        play(c, true);
       else if (e.target.closest('[data-action=play]'))
         play(c, e.shiftKey);
     };
@@ -715,7 +744,7 @@
       }
     };
     $('#clips').onkeydown = e => {
-      if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.art')) {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.art[role=button]')) {
         e.preventDefault();
         play(find(e.target.closest('.clip').dataset.id), e.shiftKey);
       }
@@ -794,10 +823,11 @@
         updatePlaying();
     };
     audio.onChange = updatePlaying;
+    audio.onMixChange = () => save(false, false);
     audio.report = toast;
     desk.onCommand((cmd, arg) => {
-      if (cmd === 'play')
-        play(find(arg));
+      if (cmd === 'play' || cmd === 'repeat')
+        play(find(arg), cmd === 'repeat');
       else if (cmd === 'stop')
         audio.stop();
       else if (cmd === 'disable' || cmd === 'mute') {

@@ -38,8 +38,11 @@ def package(win):
         dest=product/'resources/app'
         dest.mkdir()
         for filename in ['package.json','main.cjs','preload.cjs','storage.cjs','index.html','ui.js','ui.css',
-                         'mini.css','mini.js','mini.html','client.js','audio.js','audio.css','editor.js','editor.css','logo.png']:
+                         'thumbnails.js','stop.js','stop.css','mini.css','mini.js','mini.html','client.js','audio.js','audio.css','banana.html','editor.js','editor.css','logo.png']:
             shutil.copyfile(app/filename,dest/filename)
+        (dest/'icons').mkdir()
+        for filename in ['settings.webp','panels.webp','plus-one.webp']:
+            shutil.copyfile(app/'icons'/filename,dest/'icons'/filename)
         shutil.copytree(app.parent/'android/app/src/main/assets',dest/'assets')
         shutil.copyfile(app/'README.md',product/'README.md')
         if win:

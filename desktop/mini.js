@@ -40,19 +40,33 @@
         const pic=document.createElement(c.image?'img':'i');if(c.image){pic.src='data:image/png;base64,'+c.image;pic.draggable=false}else pic.textContent='♪';
         const s=document.createElement('span');s.textContent=c.name;b.append(pic,s);b.setAttribute('aria-label',c.name);
       }else b.textContent='·';
-      if(ring){const angle=i*Math.PI/3;b.style.left=50+34*Math.sin(angle)+'%';b.style.top=50-36*Math.cos(angle)+'%'}
-      grid.append(b)
+      const slot=document.createElement('div');slot.className='pad-slot';
+      slot.append(b);
+      if(c){
+        const plus=document.createElement('button');
+        plus.className='pad-repeat';
+        const icon=document.createElement('img');
+        icon.src='icons/plus-one.webp';icon.alt='';icon.draggable=false;
+        plus.append(icon);
+        plus.setAttribute('aria-label','Ещё раз — '+c.name);
+        plus.title='Запустить ещё одну копию · '+c.name;
+        plus.onclick=()=>send('repeat',c.id);
+        slot.append(plus);
+      }
+      if(ring){const angle=i*Math.PI/3;slot.style.left=50+34*Math.sin(angle)+'%';slot.style.top=50-36*Math.cos(angle)+'%'}
+      grid.append(slot)
     });
     if(ring){
       const hub=document.createElement('button');hub.id='hub';hub.textContent='Ведите к звуку';grid.append(hub);
       hub.onpointerdown=e=>{dragging=true;hub.setPointerCapture(e.pointerId)};
-      hub.onpointermove=e=>{if(dragging)mark(document.elementFromPoint(e.clientX,e.clientY)?.closest('.pad:not(:disabled)'))};
+      hub.onpointermove=e=>{if(dragging)mark(document.elementFromPoint(e.clientX,e.clientY)?.closest('.pad-slot')?.querySelector('.pad:not(:disabled)'))};
       hub.onpointerup=()=>{if(dragging&&hover)send('play',hover.dataset.id);dragging=false;mark(null)};
       hub.onpointercancel=()=>{dragging=false;mark(null)}
     }
     update()
   }
   function update(){
+    updateStopButton(data.playing, data.preview);
     $('#level').value=Math.round(data.volume*100);
     $('#disable').hidden=!data.transmitting;$('#disable').textContent=data.mic?'Микр. ×':'В эфире ×';
     for(const b of grid.querySelectorAll('.pad')){

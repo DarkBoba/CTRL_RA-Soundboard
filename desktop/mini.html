@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'">
-<title>CTRL_RA · Панель</title><link rel="stylesheet" href="mini.css"><script defer src="mini.js"></script></head>
-<body><header><img src="logo.png" alt=""><b>CTRL_RA</b><span id="drag">⠿</span><button id="mode" title="Сменить вид">◎</button><button id="show" title="Открыть библиотеку">↗</button><button id="close" title="Закрыть панель">×</button></header>
+<title>CTRL_RA · Панель</title><link rel="stylesheet" href="mini.css"><script defer src="thumbnails.js"></script><script defer src="stop.js"></script><script defer src="mini.js"></script><link rel="stylesheet" href="stop.css"></head>
+<body><header><img src="logo.png" alt=""><b>CTRL_RA</b><span id="drag">⠿</span><button id="mode" title="Сменить вид панели" aria-label="Сменить вид панели"><img class="control-icon" draggable="false" alt="" src="icons/panels.webp"></button><button id="show" title="Открыть библиотеку"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6m0-6-9 9M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></button><button id="close" title="Закрыть панель"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
 <main><div id="filter"><input type="search" placeholder="Поиск по библиотеке"><select aria-label="Подборка"></select></div>
 <div id="pads"></div></main>
-<footer><button id="stop">■ Стоп</button><input id="level" aria-label="Громкость" type="range" min="0" max="100">
+<footer><button id="stop" class="stop"><i class="stop-symbol" aria-hidden="true"></i><b id="stop-count" hidden></b><span class="stop-label">Стоп</span></button><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4ZM15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg><input id="level" aria-label="Громкость" type="range" min="0" max="100">
 <button id="disable" hidden title="Отключить передачу">В эфире ×</button></footer></body></html>
