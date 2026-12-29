@@ -10,8 +10,9 @@ permissions:
 
 concurrency: desktop-rc-packages
 env:
-  SOURCE: 72d323cdfece592eb5e06ea6508301fec4c2c832
-  VERSION: 0.20.1-rc.1
+  SOURCE: 1c00785cd74031f648a7cd52101c21ff0d56ccd8
+  VERSION: 0.20.1-rc.5
+  APP_HASH: 34a23d4e31997916829458883ea1b5e1cdf0d77c23905a0498dcb649ff3bcf1b
 
 jobs:
   build:
@@ -41,6 +42,9 @@ jobs:
           diff -qr 'build/win/CTRL_RA Soundboard/resources/app' build/linux/resources/app
           diff -qr ../android/app/src/main/assets build/linux/resources/app/assets
           build/linux/AppRun --help-ctrl-ra | cmp - README.md
+          actual=$(cd build/linux/resources/app && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+          echo "Application manifest SHA-256: $actual"
+          test "$actual" = "$APP_HASH"
           sha256sum dist/*
       - uses: actions/upload-artifact@v6
         with:
@@ -50,7 +54,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  drafts:
+  publish:
     needs: build
     if: github.ref == 'refs/heads/main' && github.repository == 'DarkBoba/CTRL_RA-Soundboard'
     permissions:
@@ -62,7 +66,7 @@ jobs:
         with:
           name: desktop-packages
           path: dist
-      - name: Attach packages to empty prerelease drafts only
+      - name: Publish verified Windows and Linux prereleases
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -85,34 +89,46 @@ jobs:
             title="CTRL_RA Soundboard $VERSION для $platform"
             doc="https://github.com/$GH_REPO/blob/$SOURCE/desktop"
             cat > "$os.md" <<EOF
-          **Тестовая сборка.** Скачайте $file в разделе **Assets**. Перед переносом библиотеки сохраните отдельную копию JSON.
+          **Предварительный выпуск.** [Скачать $file](https://github.com/$GH_REPO/releases/download/$tag/$file)
 
           $launch
 
-          ## Что изменилось
+          Перед обновлением сохраните копию библиотеки через «Ещё» → «Экспорт библиотеки…». Полностью закройте предыдущую версию, включая значок в трее.
 
-          - 65 встроенных звуков, наборы, метки, избранное, быстрые слоты и история.
-          - Мини-панель, радиальное меню, горячие клавиши и обрезка записей.
-          - Импорт JSON из Android 0.20.1 и Windows HTML 0.9.0, автосохранение и возврат предыдущей библиотеки.
+          ## Что изменилось с rc.1
 
-          ## Проверки и ограничения
+          - В списке запуск и остановка работают по всей строке. Кнопка «+1» добавляет ещё одну копию звука. Предел — 16 копий одной записи.
+          - «Стоп» показывает число активных звуков. Кнопки настроек и панелей получили новые значки.
+          - Из полосы передачи можно открыть «Настройку вывода». Отдельные регулятор и выравнивание эффектов помогают настроить их громкость для канала.
+          - Индикаторы остаются на экране при прокрутке. Добавлены проверка CABLE Output, подсказка о Krisp и инструкции по подключению к Discord.
 
-          В Electron под Linux декодированы все 65 записей, пройдены 50 циклов открытия и закрытия панели. Микрофон и выходы имитировались. Запуск на Windows, работа в графических сессиях Linux, реальные аудиоустройства и звонок в Discord требуют проверки.
+          ![Интерфейс Soundboard](https://raw.githubusercontent.com/$GH_REPO/$SOURCE/desktop/screens/mic.png)
 
-          [Инструкция]($doc/README.md) · [Результаты тестов локальных сборок]($doc/QA.md)
+          ## Проверка
 
-          **SHA-256 пакета GitHub Actions** $hash
+          В локальном тесте Electron проверены 65 записей и 50 циклов открытия панелей. Микрофон и выходы имитировались. Реальный звонок Discord в rc.5 не проверен. В GitHub Actions файлы приложения сверены с локальным образцом rc.5.
+
+          [Настройка звука]($doc/README.md) · [Результаты тестов]($doc/QA.md)
+
+          **SHA-256** \`$hash\`
           EOF
-            if gh release view "$tag" --json isDraft,isPrerelease,assets,name > state.json; then
-              if jq -e '(.assets | length) > 0 or (.isDraft | not)' state.json >/dev/null; then
-                echo "Skipping existing release $tag"
+            gh api "repos/$GH_REPO/releases?per_page=100" | jq --arg tag "$tag" '[.[] | select(.tag_name == $tag)]' > existing.json
+            if jq -e 'length > 0' existing.json >/dev/null; then
+              jq -e --arg source "$SOURCE" --arg title "$title" 'length == 1 and (.[0] | .target_commitish == $source and .name == $title and .prerelease)' existing.json
+              if jq -e '.[0].draft == false' existing.json >/dev/null; then
+                echo "Already published $tag"
                 continue
               fi
-              jq -e --arg title "$title" '.isDraft and .isPrerelease and .name == $title and (.assets | length == 0)' state.json
+              jq -e '.[0].assets | length == 0' existing.json
               gh release edit "$tag" --draft --prerelease --target "$SOURCE" --notes-file "$os.md"
             else
               gh release create "$tag" --draft --prerelease --target "$SOURCE" --title "$title" --notes-file "$os.md"
             fi
             gh release upload "$tag" "$file"
-            gh api "repos/$GH_REPO/releases" | jq -e --arg tag "$tag" --arg digest "sha256:$hash" '.[] | select(.tag_name == $tag) | .draft and .assets[0].digest == $digest'
+            gh api "repos/$GH_REPO/releases?per_page=100" | jq -e --arg tag "$tag" --arg file "$file" --arg digest "sha256:$hash" --arg source "$SOURCE" '
+              .[] | select(.tag_name == $tag) | .draft and .prerelease and .target_commitish == $source and
+              (.assets | length == 1) and .assets[0].name == $file and .assets[0].state == "uploaded" and .assets[0].digest == $digest'
+            gh release edit "$tag" --draft=false --prerelease --latest=false
+            gh api "repos/$GH_REPO/releases/tags/$tag" | jq -e --arg digest "sha256:$hash" '
+              (.draft | not) and .prerelease and .assets[0].digest == $digest'
           done
