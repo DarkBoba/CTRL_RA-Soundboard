@@ -114,18 +114,23 @@ jobs:
           EOF
             gh api "repos/$GH_REPO/releases?per_page=100" | jq --arg tag "$tag" '[.[] | select(.tag_name == $tag)]' > existing.json
             if jq -e 'length > 0' existing.json >/dev/null; then
-              jq -e --arg source "$SOURCE" --arg title "$title" 'length == 1 and (.[0] | .target_commitish == $source and .name == $title and .prerelease)' existing.json
+              jq -e --arg title "$title" 'length == 1 and (.[0] | .name == $title and .prerelease)' existing.json
               if jq -e '.[0].draft == false' existing.json >/dev/null; then
                 echo "Already published $tag"
                 continue
               fi
-              jq -e '.[0].assets | length == 0' existing.json
-              gh release edit "$tag" --draft --prerelease --target "$SOURCE" --notes-file "$os.md"
+              jq -e --arg sha "$GITHUB_SHA" '.[0].target_commitish == $sha and (.[0].assets | length == 0)' existing.json
+            fi
+            # Tag the workflow commit on main. Only the packaging workflow may differ from SOURCE.
+            gh api "repos/$GH_REPO/compare/$SOURCE...$GITHUB_SHA" | jq -e '
+              .status == "ahead" and (.files | length == 1) and .files[0].filename == ".github/workflows/desktop-rc.yml"'
+            if jq -e 'length > 0' existing.json >/dev/null; then
+              gh release edit "$tag" --draft --prerelease --target "$GITHUB_SHA" --notes-file "$os.md"
             else
-              gh release create "$tag" --draft --prerelease --target "$SOURCE" --title "$title" --notes-file "$os.md"
+              gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" --title "$title" --notes-file "$os.md"
             fi
             gh release upload "$tag" "$file"
-            gh api "repos/$GH_REPO/releases?per_page=100" | jq -e --arg tag "$tag" --arg file "$file" --arg digest "sha256:$hash" --arg source "$SOURCE" '
+            gh api "repos/$GH_REPO/releases?per_page=100" | jq -e --arg tag "$tag" --arg file "$file" --arg digest "sha256:$hash" --arg source "$GITHUB_SHA" '
               .[] | select(.tag_name == $tag) | .draft and .prerelease and .target_commitish == $source and
               (.assets | length == 1) and .assets[0].name == $file and .assets[0].state == "uploaded" and .assets[0].digest == $digest'
             gh release edit "$tag" --draft=false --prerelease --latest=false
