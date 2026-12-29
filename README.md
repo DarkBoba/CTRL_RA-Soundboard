@@ -5,8 +5,8 @@
 | Версия | Как запустить |
 | --- | --- |
 | [Android 0.20.1](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases/tag/v0.20.1) · [Скачать APK](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases/download/v0.20.1/CTRL_RA_Soundboard_Android_v0.20.1.apk) | Подписанный APK для Android 10 и новее |
-| [Windows Portable 0.20.1-rc.1](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases/tag/windows-v0.20.1-rc.1) · [Скачать ZIP](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases/download/windows-v0.20.1-rc.1/CTRL_RA_Soundboard_Windows_Portable_v0.20.1-rc.1_x64.zip) | Распакуйте тестовый ZIP x64 и откройте `CTRL_RA Soundboard.exe` |
-| [Linux 0.20.1-rc.1](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases/tag/linux-v0.20.1-rc.1) · [Скачать AppImage](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases/download/linux-v0.20.1-rc.1/CTRL_RA_Soundboard_Linux_v0.20.1-rc.1_x86_64.AppImage) | Тестовый AppImage x86_64. [Ограничение запуска в Ubuntu](desktop/QA.md#linux) |
+| [Windows Portable 0.20.1-rc.5](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases/tag/windows-v0.20.1-rc.5) · [Скачать ZIP](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases/download/windows-v0.20.1-rc.5/CTRL_RA_Soundboard_Windows_Portable_v0.20.1-rc.5_x64.zip) | Распакуйте тестовый ZIP x64 и откройте `CTRL_RA Soundboard.exe` |
+| [Linux 0.20.1-rc.5](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases/tag/linux-v0.20.1-rc.5) · [Скачать AppImage](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases/download/linux-v0.20.1-rc.5/CTRL_RA_Soundboard_Linux_v0.20.1-rc.5_x86_64.AppImage) | Тестовый AppImage x86_64. [Ограничение запуска в Ubuntu](desktop/QA.md#linux) |
 | [HTML 0.9.0](#windows) | Автономная версия для браузера, без автосохранения |
 
 **Windows и Linux проходят тестирование.** Перед переносом сохраните исходный JSON отдельно. Используйте [страницу выпусков](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases) для поиска сборок по платформе. Кнопка Latest относится к последнему стабильному выпуску.
@@ -15,17 +15,26 @@
 
 [Windows и Linux](#desktop) · [HTML](#windows) · [Приложение для Android](#android) · [Настройка Discord](#discord) · [Перенос библиотеки](#перенос-библиотеки) · [Канал CTRL_RA](https://t.me/ctrl_ra)
 
-![CTRL_RA Soundboard Desktop 0.20.1-rc.1 в Electron](desktop/screens/home.png)
+![CTRL_RA Soundboard Desktop 0.20.1-rc.5 в Electron](desktop/screens/home.png)
 
 В разделе **Звуки сервера CTRL_RA** собраны 54 записи, включая шесть классических эффектов Discord. В разделе **Мои звуки** доступны 11 дополнительных записей. Во вкладке **Частые** отображаются шесть самых популярных звуков, а в **Избранном** — отмеченные звёздочкой.
 
 ## Desktop
 
-В версии 0.20.1-rc.1 основное окно, мини-панель, радиальный выбор и стандартная панель используют общий проигрыватель. Нажмите на обложку для запуска или остановки. Удерживайте Shift при нажатии, чтобы запустить ещё одну копию. В «Ещё» находятся наборы, история, слоты, импорт и откат. Нажатие на логотип открывает меню ресурсов и поддержки CTRL_RA.
+### Что изменилось в 0.20.1-rc.5
+
+- В списке нажмите на строку, чтобы запустить или остановить звук. Круглая кнопка **+1** в строке, на карточке или на выносной панели запускает ещё одну копию эффекта. Одновременно могут играть до 16 копий одной записи.
+- Кнопка «Стоп» показывает число активных звуков с учётом повторов. Для настроек и панелей обновлены значки. Нажатие на саму запись останавливает все её копии. Микрофон отключается отдельно.
+- Три индикатора показывают уровни микрофона, эффектов и общей смеси для канала. Эффекты можно выровнять и отрегулировать для передачи, сохранив громкость в наушниках.
+- Нажмите значок динамика рядом с регулятором громкости или «Настройка вывода» в полосе передачи. В окне «Настройка вывода звука и проверка» доступны 15-секундный тест CABLE Output и [инструкция по Voicemeeter Banana со скриншотами](desktop/README.md#voicemeeter-banana).
+
+![Передача с микрофоном и кнопки повтора в тестовой сессии](desktop/screens/mic.png)
+
+**Обновление Windows Portable.** Экспортируйте библиотеку в JSON, закройте приложение через трей и распакуйте ZIP в новую папку. До первого запуска скопируйте туда старую папку `Data` рядом с EXE. Файл EXE без цифровой подписи.
 
 Для переноса с Android откройте «Ещё» → «Импорт библиотеки…». Проверьте числа записей и наборов до замены. История остаётся на устройстве. После импорта микрофон выключен. Предыдущую версию коллекции можно вернуть из того же меню.
 
-Для Discord на Windows доступны профили VB-CABLE и Voicemeeter Banana. В Linux можно запустить отдельный мост PipeWire. Устройства и маршруты на реальном ПК и приём второй стороной пока требуют проверки.
+Для Discord на Windows выберите один маршрут — [VB-CABLE](https://vb-audio.com/Cable/) или [Voicemeeter Banana](https://vb-audio.com/Voicemeeter/banana.htm). Если с VB-CABLE хорошо слышен голос, а эффекты обрываются, в Discord → «Голос и видео» → «Шумоподавление» замените Krisp на «Стандартное» или отключите шумоподавление. Для Linux доступен [мост PipeWire](desktop/README.md#linux-и-discord).
 
 <img src="desktop/screens/mini.png" width="328" alt="Мини-панель на восемь слотов"> <img src="desktop/screens/ring.png" width="240" alt="Радиальный выбор из шести эффектов">
 
@@ -93,7 +102,7 @@ py -3 android/build.py
 
 ## Discord
 
-Для настольной версии 0.20.1-rc.1 см. [профили звука](desktop/README.md#windows-и-discord). Ниже описана версия для браузера.
+Для настольной версии 0.20.1-rc.5 см. [профили звука](desktop/README.md#windows-и-discord). Ниже описана версия для браузера.
 
 Для Windows удобнее выделить саундбару отдельный браузер. Если направить весь браузер в микшер, собеседники могут услышать и другие его вкладки.
 
@@ -120,7 +129,7 @@ py -3 android/build.py
 
 ## Перенос библиотеки
 
-В Desktop 0.20.1-rc.1 выберите «Ещё» → «Экспорт библиотеки…» или «Импорт библиотеки…». Далее приведены действия для старой HTML-версии и Android.
+В Desktop 0.20.1-rc.5 выберите «Ещё» → «Экспорт библиотеки…» или «Импорт библиотеки…». Далее приведены действия для старой HTML-версии и Android.
 
 1. В Windows выберите «Сохранить библиотеку». На Android откройте меню с ползунками → «Резервные копии» и нажмите «Сохранить копию JSON».
 2. Перенесите полученный файл на второе устройство. Если на нём уже есть личные записи, сначала сохраните их копию. **Импорт заменяет текущую коллекцию.**

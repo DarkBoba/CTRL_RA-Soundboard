@@ -10,6 +10,15 @@
 - Пройдены 9 проверок хранилища. В оболочке проверены 65 встроенных записей, обрезка, откат, импорт Android и экспорт JSON. Архив ZIP проверен на целостность, заголовок PE x64 распознан. Извлечён AppImage, проверена справка. Все 154 файла в resources/app совпали между платформами.
 - Автотесты запускались на Linux с Electron без физической гарнитуры. Не проверены реальная Windows, сеанс рабочего стола Linux и голосовой канал Discord с драйверами. На Ubuntu учитывайте описанные ниже ограничения запуска rc.1.
 
+## Контрольные суммы выпусков GitHub rc.5
+
+[GitHub Actions](https://github.com/DarkBoba/CTRL_RA-Soundboard/actions/runs/52609363868) собрал пакеты для [Windows](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases/tag/windows-v0.20.1-rc.5) и [Linux](https://github.com/DarkBoba/CTRL_RA-Soundboard/releases/tag/linux-v0.20.1-rc.5). SHA-256 каждого пакета совпадает с суммой, которую GitHub вернул после загрузки.
+
+```
+5237cc59a6590e04cc6259f0f3013a507a4ea679b4a946d14476e6b3f610c844  CTRL_RA_Soundboard_Windows_Portable_v0.20.1-rc.5_x64.zip
+1f901de34712593abe512367b2d2c9712851c9446c797685b5e12ec1795ee000  CTRL_RA_Soundboard_Linux_v0.20.1-rc.5_x86_64.AppImage
+```
+
 ## Контрольные суммы локальных файлов rc.5
 
 Суммы ниже относятся к локальной упаковке. Для загрузок GitHub сравнивайте SHA-256 с описанием соответствующего выпуска. При сборке в GitHub Actions содержимое `resources/app` проверяется по общей контрольной сумме перечня файлов и их SHA-256. Для rc.5 это `34a23d4e31997916829458883ea1b5e1cdf0d77c23905a0498dcb649ff3bcf1b`. [Команда проверки](BUILD.md#github-actions).
